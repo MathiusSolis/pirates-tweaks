@@ -74,6 +74,17 @@ Tuning, then the formula:
   `0xF53880` change every frame and are not a UI scale.
 - **Stutter**: not yet investigated (see StutterFix for the methods used in The Complete Saga).
 
+## 4b. HUD findings so far (not fixed)
+
+- The HUD is NOT drawn with the world camera: forcing the world FOV to 0.65625 at 32:9 made the world flicker between
+  two zooms while the HUD did not change. Per-viewport camera params live at `0x3811028` (stride `0x2C4`).
+- HUD layout table at `0xE25140` (scale per axis at `0xE25148`/`0xE2514C` = 1.0, then per-player blocks of `0x6C`
+  bytes from `0xE25158`: P1 top-left -0.775, 0.745, ...). Drawn by `FUN_009467c0`; each element through
+  `FUN_007c4350` -> `FUN_006ce180` (icons) / `FUN_006d97b0` (character head) at a camera-space position and a fixed
+  size. Sizes and positions are constant, so the growth at 32:9 comes from the HUD projection set by the renderer.
+- Next: find that projection (compare candidate 4x4 matrices at 32:9 and 16:9, or read the active projection when
+  `FUN_006ce180` runs).
+
 ## 5. Tools
 
 | File | Purpose |
