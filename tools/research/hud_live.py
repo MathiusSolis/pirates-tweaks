@@ -44,7 +44,11 @@ _body = _a + _chk + b'\x74' + bytes([len(_sh)]) + _sh
 _skip_len = 1
 # prompts (skip path): only the camera fov change, x/y * KF = tan(fov/2) / tan(fov_game/2) (1 with FOV 1.0), KF at 0xA317C8
 _prompt = fm_esi(0x58, 0xA317C8) + fm_esi(0x5c, 0xA317C8)
-_do = b'\x58' + _body + b'\xeb' + bytes([_skip_len + len(_prompt)])          # pop eax; body; jmp over the skip pop
+# auto-aim marker (flags & 0xFFF == 0x0C7) has its own factors (0xA317C0/C4; with the FOV option they differ from
+# the studs'): branch to a block at 0xA31F80 that scales x/y and returns to the common tail.
+_AIM = 0xA31F80
+_isaim = bytes.fromhex('50 8b 86 90 00 00 00 25 ff 0f 00 00 3d c7 00 00 00 58')
+_do = b'\x58' + _isaim + b'\x0f\x84' + b'AIMJ' + _body + b'\xeb' + bytes([_skip_len + len(_prompt)])          # pop eax; body; jmp over the skip pop
 _sel = bytes.fromhex('50 8b 86 d0 00 00 00 3d 20 f3 7b 00')       # push eax; mov eax,[esi+0xD0]; cmp eax,0x7BF320
 _t2 = bytes.fromhex('85 c0')                                        # test eax,eax
 _t3 = bytes.fromhex('f7 86 90 00 00 00 00 00 40 00')                # test dword [esi+0x90], 0x400000
@@ -54,6 +58,11 @@ n_after_jnz = len(_t3) + 6
 n_after_jz = len(_do)
 stud = _sel + b'\x0f\x84' + struct.pack('<i', n_after_je) + _t2 + b'\x75' + bytes([n_after_jnz]) + _t3 \
     + b'\x0f\x84' + struct.pack('<i', n_after_jz) + _do + b'\x58' + _prompt + bytes.fromhex('f6869000000002') + b'\x68' + u32(0x7E369F) + b'\xc3'
+_tail = 0xA31800 + stud.index(bytes.fromhex('f6869000000002'))
+_j = 0xA31800 + stud.index(b'AIMJ') + 4
+stud = stud.replace(b'AIMJ', struct.pack('<i', _AIM - _j))
+_aim = fm_esi(0x58, 0xA317C0) + fm_esi(0x5c, 0xA317C4) + jmp(_AIM + 24, _tail)
+patches.append((0xA31FF8, b'\x00', _AIM, _aim, b'\x00'))   # cave only (dummy site, unchanged)
 assert len(stud) < 0xF0
 patches.append((0x7E3698, bytes.fromhex('f6869000000002'), 0xA31800, stud, jmp(0x7E3698, 0xA31800) + b'\x90\x90'))
 # 6ce180: skip if called from 7c4350 (handled there); hub counter coins (FUN_006eb4d0) are scaled but not shifted.
@@ -63,13 +72,17 @@ def jcc(op, frm, to): return bytes([0x0f, op]) + struct.pack('<i', to - (frm + 6
 full = xs_esp(4, KP, DI) + fm_esp(8, KP) + fm_esp(0x10, KH) + fm_esp(0x14, KH) + fm_esp(0x18, KH)
 noshift = fm_esp(4, KP) + fm_esp(8, KP) + fm_esp(0x10, KH) + fm_esp(0x14, KH) + fm_esp(0x18, KH)
 sizeonly = fm_esp(0x10, KH) + fm_esp(0x14, KH) + fm_esp(0x18, KH)
+asz = fm_esp(0x10, 0xA317B0) + fm_esp(0x14, 0xA317B0) + fm_esp(0x18, 0xA317B0)   # aim marker arrows (ret 0x410904): size * KF^2
+cursor = fm_esp(4, 0xA317B8) + fm_esp(8, 0xA317BC)   # aim cursor (ret 0x70E5CF): x * ratio/(16/9) * KF, y * KF
 # callers by return address: HUD function -> scale + shift; hub counter, 100% stud bar (FUN_009455c0) -> scale only;
 # anything else (7c4350 itself, menus, prompts, reticle) untouched.
-RANGES = [(0x9467C0, 0x949000, 'full'), (0x6EB4D0, 0x6EB800, 'ns'), (0x9455C0, 0x945A00, 'ns'), (0x896710, 0x896F00, 'sz')]
+RANGES = [(0x9467C0, 0x949000, 'full'), (0x6EB4D0, 0x6EB800, 'ns'), (0x9455C0, 0x945A00, 'ns'), (0x896710, 0x896F00, 'sz'), (0x70E400, 0x70E700, 'cur'), (0x410800, 0x410A00, 'asz')]
 hdr_len = len(RANGES) * 26 + 5
 L = {'ns': c + hdr_len}
 L['sz'] = L['ns'] + len(noshift) + 5
-L['full'] = L['sz'] + len(sizeonly) + 5
+L['cur'] = L['sz'] + len(sizeonly) + 5
+L['asz'] = L['cur'] + len(cursor) + 5
+L['full'] = L['asz'] + len(asz) + 5
 L['skip'] = L['full'] + len(full)
 icon = b''
 for lo, hi, mode in RANGES:
@@ -77,7 +90,7 @@ for lo, hi, mode in RANGES:
     icon += cmpret(lo) + jcc(0x82, p + 7, p + 26) + cmpret(hi) + jcc(0x82, p + 20, L[mode])
 icon += jmp(c + len(icon), L['skip'])
 assert len(icon) == hdr_len
-icon += noshift + jmp(L['ns'] + len(noshift), L['skip']) + sizeonly + jmp(L['sz'] + len(sizeonly), L['skip']) + full + PRO
+icon += noshift + jmp(L['ns'] + len(noshift), L['skip']) + sizeonly + jmp(L['sz'] + len(sizeonly), L['skip']) + cursor + jmp(L['cur'] + len(cursor), L['skip']) + asz + jmp(L['asz'] + len(asz), L['skip']) + full + PRO
 icon += jmp(c + len(icon), 0x6CE186)
 assert c + len(icon) < 0xA31F00, hex(c + len(icon))   # 0xA31E40.. was the old 7c4350 cave (now 0xA31400)
 patches.append((0x6CE180, PRO, c, icon, jmp(0x6CE180, c) + b'\x90'))
@@ -147,8 +160,13 @@ try:
     m.seek(0xA317E0); m.write(struct.pack('<4f', 0.375, 1 / (0.745 - 0.375), 0.3, 1 / (0.745 - 0.3)))
     m.seek(0xA31CF8); m.write(struct.pack('<2f', FPV, FPYV))
     m.seek(0xA318F0); m.write(struct.pack('<2f', kx, ky))
+    kf = math.tan(fov / 2) / math.tan((1 / r + 0.75) * 0.25)   # camera fov change (FOV option), 1 when off
+    m.seek(0xA317B0); m.write(struct.pack('<f', float(os.environ.get('ARROWK', kf * kf))))   # aim arrows size
+    m.seek(0xA317B8); m.write(struct.pack('<2f', float(os.environ.get('CURKX', r / (16 / 9) * kf)), float(os.environ.get('CURKY', kf))))   # aim cursor
+    m.seek(0xA317C0); m.write(struct.pack('<2f', float(os.environ.get('AIMKX', kx)), float(os.environ.get('AIMKY', ky))))
     fov_game = (1 / r + 0.75) * 0.5
-    m.seek(0xA317C8); m.write(struct.pack('<f', math.tan(fov / 2) / math.tan(fov_game / 2))); m.seek(KH); m.write(struct.pack('<2f', ky, ky if KPV is None else KPV)); m.seek(DI); m.write(struct.pack('<f', DIV))
+    m.seek(0xA317C8); m.write(struct.pack('<f', 1.0))   # prompts follow the camera by themselves (tested with FOV 1.4)
+    m.seek(KH); m.write(struct.pack('<2f', ky, ky if KPV is None else KPV)); m.seek(DI); m.write(struct.pack('<f', DIV))
     for s, o, cv, code, hook in patches:
         cur = rd(s, len(hook))
         if cur == hook: m.seek(cv); m.write(code); print(hex(s), 'cave rewritten'); continue

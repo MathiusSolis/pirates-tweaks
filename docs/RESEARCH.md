@@ -177,9 +177,16 @@ Lesson: a cave that grew into a factor slot crashed the game; keep the map.
 The gameplay camera's vertical field of view is **(1/ratio + 0.75) × 0.5** (`0x7F8D80`, `0x7F9EA0`; the `× 0.5` at
 `0x7F8D9B` / `0x7F9EB5`): 0.656 at 16:9, 0.586 at 21:9, 0.516 at 32:9, so wide screens see less vertically. A
 multiplier on that value zooms the camera out (`fovmul_live.py`; tested ×1.15 to ×1.4 at 32:9). `[0xE06F20]`
-follows it, and every HUD factor is computed from the live value, so the HUD keeps its size. Button prompts, which
-are not otherwise corrected, get KF = tan(fov/2) / tan(fov_game/2) (1 with the multiplier at 1). Planned as an INI
-option, default 1.0 (taste and screen height). `0x81F050` writes another camera that is not the visible one.
+follows it, and every HUD factor is computed from the live value, so the HUD keeps its size. With KF = tan(fov/2) / tan(fov_game/2) (fov_game = the
+game's own value, KF = 1 with the multiplier at 1), tested at 32:9 with ×1.0 and ×1.4:
+- button prompts follow the camera by themselves: no correction;
+- studs and the auto-aim marker: Kx/Ky computed from the live fov (as always);
+- auto-aim cursor (`6ce180`, ret `0x70E5CF`): x × ratio/(16/9) × KF, y × KF. Even with the original camera the cursor
+  needs x × ratio/(16/9): without it the target locked too early at wide ratios;
+- auto-aim arrows (`6ce180`, ret `0x410904`): size × KF².
+Reference: in the original game (16:9, no patch) the arrows appear when the cursor is about half over the object.
+INI option, default 1.0 (taste and screen height). `0x81F050` writes another camera that is not the visible one.
+The game's own aspect option must be "screen": with "16:9" the camera uses the 16:9 fov at any resolution.
 
 ## 5. Stutter
 
