@@ -21,7 +21,7 @@ wider than 16:9.
 | Character select (grid, cursor, animations, free play lineup): icons too large and overlapping | Solved live, not yet in the `.asi` |
 | Button prompts (compass key, buy, ride) and the auto-aim marker | Solved live, not yet in the `.asi` |
 | The stud counter's number is drawn below its coin (inside levels, also at 21:9) | Solved by the HUD fix |
-| Stutter in some areas | Planned |
+| Stutter above 60 fps in the dock, in some level areas and in loading transitions: the game capped itself to 60 fps during every area preload | Fixed live, not yet in the `.asi` |
 
 The game runs fine above 60 fps; frame rate is not in scope.
 

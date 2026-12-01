@@ -144,7 +144,6 @@ is 0 (set later) or equal to a hub coin global (already mapped).
 
 ### 4.6 Open items
 
-- **Stutter**: not yet investigated.
 
 ### 4.7 Live patch layout (`.text` slack after `0xA313EA`, all below `0xA32000`)
 
@@ -154,7 +153,28 @@ Kx/Ky · `0xA319E8..` HUD factors (`0xA319EC` shift, `0xA319F0` size Ky, `0xA319
 `0xA31C20/40` hub target stubs, `0xA31CF0` W factor · `0xA31D00` 6ce180 dispatcher · `0xA31F00` prompt test.
 Lesson: a cave that grew into a factor slot crashed the game; keep the map.
 
-## 5. Tools
+## 5. Stutter
+
+### 5.1 Area preloads slow the game down (fixed)
+
+Found at the dock beach with `tools/research/stutter/record2.sh` (perf + non-intrusive PE stacks, from the StutterFix
+work): two loader threads spike every 1-2 s while the player walks, and the main thread keeps running.
+- The level streams its neighbour areas: `FUN_007cadd0` (every frame) asks `FUN_007c8520` for the nearest exit
+  (`FUN_00732620` builds the exit list, distance at entry `+4`, exit index `+0x14`) and preloads that exit's area on a
+  thread (`FUN_007cacf0`) into the one spare area buffer (`[0xF766F0]` / `+0x580`, current area `[0xF76554]`, flags
+  `+4`, id `+8`; in-flight exit `[0xF76548]`). On the beach the player really walks from one exit to the other, so
+  the two neighbour areas are loaded in turn (gdb trace of `FUN_007f0e90`: the same ~25 object types every 1-2 s).
+- The slowdown is not the loading itself: the frame limiter `FUN_00477850` changes its target to **60 fps** (30 when
+  `[0xF457D4] < 6`) while the loader is busy (`[0xE55A60]`), eased in with a 0.15 factor. Above 60 fps every preload
+  drops the frame rate (120 -> ~80); with a 60 fps cap nothing is visible.
+- **Fix**: `0x477904` `je` -> `jmp` (`74 31` -> `eb 31`): the loader no longer changes the target. Checked at 120 fps
+  by the user: the three dock spots (left, central beach, right), the level that stuttered in some areas, and the
+  loading transitions (entering a level, returning to the dock with the character icons animation) are now smooth.
+- A distance hysteresis like StutterFix's (`stutter/hyst_live.py`, `asm/asm_hyst.s`, hook `0x7328A4`) keeps the
+  buffered exit while standing still, but does not help when walking and is not needed with the limiter fix. Note:
+  `0x7328AE` is a jump target inside that loop; a first hook covering it crashed the game.
+
+## 6. Tools
 
 | File | Purpose |
 |---|---|
@@ -166,7 +186,9 @@ Lesson: a cave that grew into a factor slot crashed the game; keep the map.
 | `tools/research/apply_all.sh` | Apply every live HUD/stud patch at the current resolution (runs the scripts below). |
 | `tools/research/hud_live.py PID KPOS SHIFT` | Stud cave, 6ce180 and 7c4350 dispatchers, hub counter. Needs `asm/build.sh`. |
 | `tools/research/hud_text_live.py`, `hud_hearts_live.py`, `prompt_text_live.py` | Text, hearts, prompt hooks. |
-| `tools/research/asm/` | x86 snippets (anim, blend) and their build script. |
+| `tools/research/asm/` | x86 snippets (anim, blend, hyst) and their build script. |
+| `tools/research/limiter_live.py PID apply\|revert` | Frame limiter fix (stutter during area preloads). |
+| `tools/research/hyst_live.py`, `tools/research/stutter/` | Preload hysteresis (not used) and the perf / stack recording tools. |
 | `tools/ghidra/Decomp.java` | Headless Ghidra post-script. |
 
 Never commit game executables or dumps.
