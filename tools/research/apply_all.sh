@@ -7,7 +7,17 @@ P=$(ps -eo pid=,comm= | awk 'tolower($0) ~ /legopirates/{print $1; exit}')
 [ -n "$P" ] || { echo "game not running"; exit 1; }
 cd "$(dirname "$0")"
 # FOV=<multiplier> (env): camera field of view multiplier (1 = original), applied first so every factor follows it
-python3 fovmul_live.py $P ${FOV:-1} >/dev/null; sleep 1.5
+python3 fovmul_live.py $P ${FOV:-1} >/dev/null
+# wait until the camera uses the new value (expected (1/ratio + 0.75) * 0.5 * FOV; up to 10 s, slower in background)
+python3 -c "
+import struct, time
+f = open('/proc/$P/mem', 'rb')
+def rd(a): f.seek(a); return struct.unpack('<f', f.read(4))[0]
+want = (rd(0xE06F28) + 0.75) * 0.5 * ${FOV:-1}
+for _ in range(100):
+    if abs(rd(0xE06F20) - want) < 1e-3: break
+    time.sleep(0.1)
+"
 OUT=$(python3 hud_live.py $P 1 0 ${1:-1} ${2:-1} | head -1)
 set -- $OUT ${1:-1} ${2:-1}
 R=$2; FOV=$4; KY=$8; PKX=${9:-1}; PKY=${10:-1}

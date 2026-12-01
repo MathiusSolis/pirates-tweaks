@@ -185,7 +185,7 @@ game's own value, KF = 1 with the multiplier at 1), tested at 32:9 with ×1.0 an
   needs x × ratio/(16/9): without it the target locked too early at wide ratios;
 - auto-aim arrows (`6ce180`, ret `0x410904`): size × KF².
 Reference: in the original game (16:9, no patch) the arrows appear when the cursor is about half over the object.
-INI option, default 1.0 (taste and screen height). `0x81F050` writes another camera that is not the visible one.
+INI option, default 1.0 (taste and screen height; the author prefers ×1.2 on a 32:9 1080p-tall screen). `0x81F050` writes another camera that is not the visible one.
 The game's own aspect option must be "screen": with "16:9" the camera uses the 16:9 fov at any resolution.
 
 ## 5. Stutter
