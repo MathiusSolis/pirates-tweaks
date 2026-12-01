@@ -14,12 +14,12 @@ wider than 16:9.
 | Problem on wide screens | State |
 |---|---|
 | A collected stud **jumps** before it flies to the counter (any screen wider than 16:9) | **Fixed** in this version. Tested at 1920x1080, 2560x1080 and 3840x1080 |
-| HUD (portraits, hearts, counters, texts) too large and cut at the top of the screen (32:9) | Solved and tested live at 3840x1080, not yet in the `.asi` |
+| HUD (portraits, hearts, counters, texts) too large and cut at the top of the screen (32:9) | Solved and tested live at 3840x1080 and 2560x1080, not yet in the `.asi` |
 | Hub (dock) stud counter: coins on top of the digits | Solved live, not yet in the `.asi` |
 | 100% stud bar cut at the top | Solved live, not yet in the `.asi` |
 | Character select (grid, cursor, animations, free play lineup): icons too large and overlapping | Solved live, not yet in the `.asi` |
 | Button prompt above the character (compass key) follows the character instead of staying centred | Investigating |
-| The stud counter's number is drawn below its coin (inside levels, also at 21:9) | To check |
+| The stud counter's number is drawn below its coin (inside levels, also at 21:9) | Solved by the HUD fix |
 | Stutter in some areas | Planned |
 
 The game runs fine above 60 fps; frame rate is not in scope.

@@ -1,16 +1,23 @@
 #!/bin/sh
 # apply_all.sh [PROMPT_KX PROMPT_KY]   Re-apply every live HUD/stud patch at the current resolution (LEGO Pirates).
+# Spread: the corner groups move outward by Sndc = 0.748 * (1 - (16/9)/ratio) in screen units (0.374 at 32:9, 0 at
+# 16:9), converted to camera units for the 3D elements (x / sx_world * 1.455) and to text units (0.886 / 0.866 for the
+# player 2 / player 1 side, tuned by eye at 32:9).
 P=$(ps -eo pid=,comm= | awk 'tolower($0) ~ /legopirates/{print $1; exit}')
 [ -n "$P" ] || { echo "game not running"; exit 1; }
 cd "$(dirname "$0")"
-R=$(python3 -c "import struct;f=open('/proc/$P/mem','rb');f.seek(0xF46540);print(struct.unpack('<f',f.read(4))[0])")
-# shift = 0.85 * Ky * 0.775 (3D, camera units), text shift tuned at 32:9 (scaled with the same 0.85)
-OUT=$(python3 hud_live.py $P 1 0 ${1:-1} ${2:-1} | head -1); KY=$(echo "$OUT" | awk '{print $NF}')
-SH=$(python3 -c "r=$R;ky=$KY;print(0.85*ky*0.775 if r>16/9+0.01 else 0)")
-python3 hud_live.py $P $KY $SH ${1:-1} ${2:-1} | head -1
-TX=$(python3 -c "r=$R;print(min(1.0,(16/9)/r))")
-TS=$(python3 -c "r=$R;print(0 if r<=16/9+0.01 else 1)")
+OUT=$(python3 hud_live.py $P 1 0 ${1:-1} ${2:-1} | head -1)
+set -- $OUT ${1:-1} ${2:-1}
+R=$2; FOV=$4; KY=$8; PKX=${9:-1}; PKY=${10:-1}
+eval $(python3 -c "
+import math
+r, fov = $R, $FOV
+s = max(0.0, 0.748 * (1 - (16 / 9) / r))
+sx = 1 / (math.tan(fov / 2) * r)
+print('SH=%f TP=%f TN=%f TX=%f' % (s * 1.455 / sx, s * 0.886, s * 0.866, min(1.0, (16 / 9) / r)))")
+python3 hud_live.py $P $KY $SH $PKX $PKY | head -1
 python3 hud_hearts_live.py $P apply >/dev/null
 python3 hud_text_live.py $P apply $TX 1 >/dev/null
-python3 hud_text_live.py $P shift $(python3 -c "print(0.3315*$TS, 0.324*$TS)") >/dev/null
+python3 hud_text_live.py $P shift $TP $TN >/dev/null
 python3 hud_text_live.py $P y 1
+echo "shift 3D $SH, text $TP / $TN"

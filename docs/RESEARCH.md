@@ -81,9 +81,10 @@ x × **(16/9)/ratio**, y × 1.
 
 A strict 16:9 box made "Press F2 to start" cover the stud counter, so the corner groups are pushed outward instead of
 scaled: 3D elements `x' = Ky·x + copysign(D, x)` with D = 0.85 · Ky · 0.775 (camera units; 0.775 = portrait x),
-texts `x' = 0.5·x ± 0.3315/0.324` (screen units, P2/P1 side, tuned by eye at 32:9). Scaling x by a spread factor
-instead broke the offsets between portrait, hearts and name. **TODO**: express the text shift as a formula of the ratio
-(only 32:9 has been tuned).
+texts `x' = (16/9)/ratio·x ± T` (screen units). Scaling x by a spread factor instead broke the offsets between
+portrait, hearts and name. General form, tuned at 32:9 and confirmed at 21:9: outward shift in screen units
+**Sndc = 0.748 · (1 − (16/9)/ratio)**, 3D shift D = Sndc · 1.455 / sx_world (sx_world = 1/(tan(fov/2)·ratio)),
+text shift T = Sndc · 0.886 (player 2 side) / 0.866 (player 1 side). At 32:9: D 0.51, T 0.3315/0.324.
 
 ### 4.3 Draw paths and what each one gets
 
@@ -126,8 +127,6 @@ is 0 (set later) or equal to a hub coin global (already mapped).
   `FUN_007bf320` (called from `FUN_007bf700`, world position from `FUN_007bf500`) draws an icon (7c4350, ret
   `0x7BF4ED`) and a glyph (`FUN_005a8510`, ret `0x7BF39D`); forcing either x to 0 changed nothing, so the screen
   position comes from an earlier transform.
-- **Stud counter number below its coin** inside levels (also 21:9): to check with the HUD fix in place.
-- Check 21:9 (2560x1080) and 16:9 with everything applied.
 - **Stutter**: not yet investigated.
 
 ### 4.7 Live patch layout (`.text` slack after `0xA313EA`, all below `0xA32000`)
