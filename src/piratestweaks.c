@@ -9,7 +9,8 @@
  * How it is built: every fix was first tested live on the running game (the Python scripts in tools/research). The code caves those
  * scripts write into the zero-filled end of .text (0xA31400..0xA32000) and the hook bytes were dumped from the game
  * into caves.h (tools/research/dump_caves.py). This mod writes the same bytes, and a thread keeps the correction
- * factors (float slots inside that block) up to date from the camera. See docs/RESEARCH.md.
+ * factors (float slots inside that block) up to date: they are recomputed when the world camera changes. See
+ * docs/RESEARCH.md.
  *
  * The executable is protected by SteamStub: the code is decrypted after start-up, so the mod waits until the
  * original bytes appear at every hook site and patches nothing if they never match.
@@ -31,6 +32,9 @@
 #define FOV_MUL_SITE1  0x007F8D9Bu  /* fmul qword [0xA727B0] (0.5) in the gameplay camera fov formula */
 #define FOV_MUL_SITE2  0x007F9EB5u
 #define GAME_HALF      0x00A727B0u  /* the game's double 0.5 */
+#define CAM_APPLY      0x00493BE0u  /* FUN_00493be0: copy a camera (ecx) into another ([esp+4]) */
+#define WORLD_CAMERA   0x00E06EE0u  /* destination of the world camera (fov at +0x40, aspect at +0x48) */
+#define RATIO_GETTER   0x00416980u  /* screen ratio used by the whole game */
 #define BASE_RATIO     (16.0 / 9.0)
 #define MAX_RATIO      (32.0 / 9.0)
 
@@ -65,6 +69,22 @@
 static FILE *g_log;
 static double g_fov_mul = 1.0;
 static int g_ws_state = -1;   /* last state logged: 0 nothing to fix, 1 on, 2 not supported */
+static float g_ratio_override; /* AspectRatio from the INI (0 = auto) */
+static float g_last_aspect, g_last_fov;
+
+static void UpdateFactors(float aspect, float fov);
+
+/* Called by CamStub whenever the game applies a camera to the world camera (0xE06EE0): recompute only on change. */
+void __cdecl OnCamera(const float *src)
+{
+    float fov = src[0x40 / 4], aspect = src[0x48 / 4];
+
+    if (fov == g_last_fov && aspect == g_last_aspect)
+        return;
+    g_last_fov = fov;
+    g_last_aspect = aspect;
+    UpdateFactors(aspect, fov);
+}
 
 static void Log(const char *fmt, ...)
 {
@@ -89,12 +109,11 @@ static void Neutral(void)
     SetF(F_PANEL_DXP, 0); SetF(F_PANEL_DXN, 0); SetF(F_HUB_WIDTH, 1); SetF(F_BUYKEY_X, 1); SetF(F_BUYKEY_Y, 1);
 }
 
-/* Recompute every factor from the live camera. The ratio is the camera's own (so the game's aspect option is
- * respected). Wider than 32:9 or narrower than 16:9: neutral, the game draws as it always did. */
-static void UpdateFactors(void)
+/* Recompute every factor from a camera (aspect = 1/ratio, vertical fov). The ratio is the camera's own (so the
+ * game's aspect option and the AspectRatio setting are respected). Wider than 32:9 or narrower than 16:9: neutral,
+ * the game draws as it always did. */
+static void UpdateFactors(float aspect, float fov)
 {
-    float aspect = *(volatile float *)CAM_ASPECT;
-    float fov = *(volatile float *)CAM_FOV;
     double r, fov_game, ky, kx, kf, s, sx, tx;
     int state;
 
@@ -148,6 +167,20 @@ static int Write(uintptr_t addr, const void *bytes, size_t len)
     return 1;
 }
 
+/* "auto" -> 0; "w:h" -> w/h; a number -> that ratio. */
+static float ParseRatio(const char *v)
+{
+    double a, b;
+
+    if (sscanf(v, "%lf:%lf", &a, &b) == 2 && a > 0 && b > 0)
+        return (float)(a / b);
+    if (sscanf(v, "%lf", &a) == 1 && a > 0.5 && a < 10)
+        return (float)a;
+    return 0;
+}
+
+static int g_res_w, g_res_h;   /* Resolution from the INI, 0 = auto */
+
 static void ReadIni(const char *ini)
 {
     char buf[64];
@@ -158,7 +191,131 @@ static void ReadIni(const char *ini)
         Log("FOV = %s out of range (0.5..2.0), using 1.0", buf);
         g_fov_mul = 1.0;
     }
+    GetPrivateProfileStringA("PiratesTweaks", "AspectRatio", "auto", buf, sizeof buf, ini);
+    g_ratio_override = ParseRatio(buf);
+    if (g_ratio_override && (g_ratio_override < 16.0 / 9.0 - 0.01 || g_ratio_override > 32.0 / 9.0 + 0.01)) {
+        Log("AspectRatio = %s is outside 16:9..32:9, using auto", buf);
+        g_ratio_override = 0;
+    }
+    GetPrivateProfileStringA("PiratesTweaks", "Resolution", "auto", buf, sizeof buf, ini);
+    if (sscanf(buf, "%dx%d", &g_res_w, &g_res_h) != 2 && sscanf(buf, "%dX%d", &g_res_w, &g_res_h) != 2)
+        g_res_w = g_res_h = 0;
 }
+
+/* Resolution: the game reads ScreenWidth/ScreenHeight from %APPDATA%\DisneyInteractiveStudios\LEGOPirates\
+ * pcconfig.txt at start-up, after this DLL is loaded. Rewrite them there:
+ *  - Resolution = WxH: only if it fits the current desktop and the system offers that mode (on Linux/Proton: the
+ *    launch script adds it); otherwise the game's own setting is kept for this run (the INI is not touched).
+ *  - auto: the game's own setting, unless it no longer fits the desktop (e.g. external monitor unplugged): then the
+ *    desktop resolution.
+ * With an AspectRatio override the game's aspect option is set to "screen" (3) as well. */
+static int ModeOffered(int w, int h)
+{
+    DEVMODEA dm;
+    DWORD i;
+
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    for (i = 0; EnumDisplaySettingsA(NULL, i, &dm); i++)
+        if ((int)dm.dmPelsWidth == w && (int)dm.dmPelsHeight == h)
+            return 1;
+    return 0;
+}
+
+static void SetConfigLine(char *text, size_t cap, const char *key, int value)
+{
+    char *p = strstr(text, key), *eol, line[96];
+    size_t klen = strlen(key);
+
+    if (!p || (p != text && p[-1] != '\n'))
+        return;
+    eol = strchr(p, '\n');
+    if (!eol) eol = p + strlen(p);
+    snprintf(line, sizeof line, "%-28s%d", key, value);
+    if (strlen(text) - (size_t)(eol - p) + strlen(line) + 1 > cap)
+        return;
+    memmove(p + strlen(line), eol, strlen(eol) + 1);
+    memcpy(p, line, strlen(line));
+    (void)klen;
+}
+
+static void ApplyStartupConfig(void)
+{
+    char path[MAX_PATH], text[8192], *p;
+    DEVMODEA cur;
+    FILE *f;
+    size_t len;
+    int cw = 0, ch = 0, w = 0, h = 0, dw, dh;
+
+    if (!GetEnvironmentVariableA("APPDATA", path, sizeof path) ||
+        strlen(path) + 48 >= sizeof path)
+        return;
+    strcat(path, "\\DisneyInteractiveStudios\\LEGOPirates\\pcconfig.txt");
+    f = fopen(path, "rb");
+    if (!f) {
+        Log("pcconfig.txt not found (first start?): Resolution/AspectRatio apply from the next start");
+        return;
+    }
+    len = fread(text, 1, sizeof text - 1, f);
+    fclose(f);
+    text[len] = 0;
+    if ((p = strstr(text, "ScreenWidth"))) cw = atoi(p + 11);
+    if ((p = strstr(text, "ScreenHeight"))) ch = atoi(p + 12);
+    memset(&cur, 0, sizeof cur);
+    cur.dmSize = sizeof cur;
+    if (!EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &cur))
+        return;
+    dw = (int)cur.dmPelsWidth;
+    dh = (int)cur.dmPelsHeight;
+    if (g_res_w) {
+        if (g_res_w > dw || g_res_h > dh)
+            Log("Resolution %dx%d does not fit the desktop (%dx%d): using the game's setting this time", g_res_w, g_res_h, dw, dh);
+        else if (!ModeOffered(g_res_w, g_res_h))
+            Log("Resolution %dx%d is not offered by the system (Linux/Proton: start the game with "
+                "PiratesTweaks-launch.sh): using the game's setting this time", g_res_w, g_res_h);
+        else
+            w = g_res_w, h = g_res_h;
+    }
+    if (!w && cw && ch && (cw > dw || ch > dh)) {
+        w = dw, h = dh;
+        Log("The game's resolution %dx%d does not fit the desktop (%dx%d): using %dx%d", cw, ch, dw, dh, w, h);
+    }
+    if (w && (w != cw || h != ch)) {
+        SetConfigLine(text, sizeof text, "ScreenWidth", w);
+        SetConfigLine(text, sizeof text, "ScreenHeight", h);
+    }
+    if (g_ratio_override)
+        SetConfigLine(text, sizeof text, "AspectRatio", 3);
+    if ((w && (w != cw || h != ch)) || g_ratio_override) {
+        f = fopen(path, "wb");
+        if (f) {
+            fwrite(text, 1, strlen(text), f);
+            fclose(f);
+        }
+    }
+    Log("Resolution: %dx%d (%s), desktop %dx%d", w ? w : cw, w ? h : ch, g_res_w ? "INI" : "game setting", dw, dh);
+}
+
+/* Hook at CAM_APPLY: when the destination is the world camera, OnCamera(source); then the displaced prologue. */
+extern void CamStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".globl _CamStub\n"
+    "_CamStub:\n"
+    "    cmp dword ptr [esp+4], 0xE06EE0\n"
+    "    jne 1f\n"
+    "    pushad\n"
+    "    push ecx\n"
+    "    call _OnCamera\n"
+    "    add esp, 4\n"
+    "    popad\n"
+    "1:  push ebp\n"
+    "    mov ebp, esp\n"
+    "    and esp, 0xFFFFFFF0\n"
+    "    push 0x493BE6\n"
+    "    ret\n"
+    ".att_syntax\n");
 
 static int SiteIsOriginal(const struct site *s)
 {
@@ -191,7 +348,7 @@ static DWORD WINAPI Install(LPVOID unused)
             return 0;
         }
 
-    /* The cave block also holds the factor slots: it stays writable (they are updated all the time). */
+    /* The cave block also holds the factor slots: it stays writable (they change with the camera). */
     if (!VirtualProtect((void *)CAVE_LO, CAVE_HI - CAVE_LO, PAGE_EXECUTE_READWRITE, &old)) {
         Log("VirtualProtect failed, nothing patched");
         return 0;
@@ -201,7 +358,7 @@ static DWORD WINAPI Install(LPVOID unused)
     SetF(F_PROMPT, 1); SetF(F_TEXT_SIZE, 1); SetF(F_TEXT_Y, 1);
     SetF(F_PROMPT_ICON, 1); SetF(F_PROMPT_ICON + 4, 1);
     Neutral();
-    UpdateFactors();
+    UpdateFactors(*(volatile float *)CAM_ASPECT, *(volatile float *)CAM_FOV);
     FlushInstructionCache(GetCurrentProcess(), (void *)CAVE_LO, CAVE_HI - CAVE_LO);
 
     for (i = 0; i < n; i++)
@@ -225,12 +382,27 @@ static DWORD WINAPI Install(LPVOID unused)
             Log("Camera field of view x%.2f", g_fov_mul);
         }
     }
-    Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
-
-    for (;;) {
-        UpdateFactors();
-        Sleep(10);
+    if (g_ratio_override) {
+        static const unsigned char orig[7] = {0x56, 0x8B, 0xF1, 0x83, 0xBE, 0x60, 0x01};
+        static float ratio;
+        unsigned char code[7] = {0xD9, 0x05, 0, 0, 0, 0, 0xC3};   /* fld dword [ratio]; ret */
+        void *pr = &ratio;
+        ratio = g_ratio_override;
+        memcpy(code + 2, &pr, 4);
+        if (!memcmp((void *)RATIO_GETTER, orig, sizeof orig) && Write(RATIO_GETTER, code, sizeof code))
+            Log("Aspect ratio forced to %.4f", ratio);
+        else
+            Log("Ratio getter not as expected, AspectRatio not applied");
     }
+    {   /* factors follow the camera: recomputed when the world camera changes (no polling) */
+        static const unsigned char orig[6] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0};
+        unsigned char jmp[6] = {0xE9, 0, 0, 0, 0, 0x90};
+        int rel = (int)((uintptr_t)CamStub - (CAM_APPLY + 5));
+        memcpy(jmp + 1, &rel, 4);
+        if (memcmp((void *)CAM_APPLY, orig, sizeof orig) || !Write(CAM_APPLY, jmp, sizeof jmp))
+            Log("Camera hook not installed: factors are only set once");
+    }
+    Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
 }
 
@@ -250,6 +422,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         g_log = fopen(path, "w");
         Log("PiratesTweaks " VERSION);
         ReadIni(ini);
+        ApplyStartupConfig();
         CloseHandle(CreateThread(NULL, 0, Install, NULL, 0, NULL));
     }
     return TRUE;
