@@ -62,28 +62,81 @@ Tuning, then the formula:
 - Pitfall: right after a resolution change the camera copies are stale for a moment (one read gave the 32:9 fov at
   16:9, and the stud jumped). The mod computes the factors for every stud from the live values.
 
-## 4. Open items
+## 4. HUD on wide screens (solved live, not yet in the .asi)
 
-- **Character select** (`FUN_007d09cc` lays out the grid; spacing uses (4/3)/ratio and 0.875): icons too large and
-  overlapping at 32:9.
-- **HUD** too large and cut at the top at 32:9; portrait and counter spread to the screen sides.
-- **Stud counter number below its coin**, also at 21:9 (text and icon placed in different spaces; see TrilogyTweaks'
-  text-width fix for LSW II).
-- Globals that change by exactly 1.5x between 3840x1080 and 2560x1080 (camera aspect copies, text x scale
-  `[0xC9AFA0]` = (4/3)/ratio written at `0x49D6B4`, the grid at `0xF7671C/0xF76724`); `0xE06FCC`, `0xF7DC80`,
-  `0xF53880` change every frame and are not a UI scale.
-- **Stutter**: not yet investigated (see StutterFix for the methods used in The Complete Saga).
+### 4.1 Cause
 
-## 4b. HUD findings so far (not fixed)
+The HUD is a set of 3D elements at camera-space positions (portrait ring and head, hearts, coins, character select
+icons), **projected with the world camera**. The world projection narrows with the screen shape (32:9: sx/sy
+1.0666/3.7925; 16:9: 1.6523/2.9375), so at 32:9 the HUD was ~29% larger and cut at the top. Found with
+`tools/research/find_proj.py` (scan memory for perspective matrices at 32:9 and 16:9). A second matrix
+(`0xE5E7A0`, fov 0.75) is never recomputed and changing it does nothing; the HUD layout table scales
+(`0xE25148/C`) do nothing either.
 
-- The HUD is NOT drawn with the world camera: forcing the world FOV to 0.65625 at 32:9 made the world flicker between
-  two zooms while the HUD did not change. Per-viewport camera params live at `0x3811028` (stride `0x2C4`).
-- HUD layout table at `0xE25140` (scale per axis at `0xE25148`/`0xE2514C` = 1.0, then per-player blocks of `0x6C`
-  bytes from `0xE25158`: P1 top-left -0.775, 0.745, ...). Drawn by `FUN_009467c0`; each element through
-  `FUN_007c4350` -> `FUN_006ce180` (icons) / `FUN_006d97b0` (character head) at a camera-space position and a fixed
-  size. Sizes and positions are constant, so the growth at 32:9 comes from the HUD projection set by the renderer.
-- Next: find that projection (compare candidate 4x4 matrices at 32:9 and 16:9, or read the active projection when
-  `FUN_006ce180` runs).
+Correction for a HUD 3D element: x, y and size × **Ky** (= sy_16:9 / sy_world = tan(fov/2)/tan(0.65625/2), the
+same Ky as the stud fix). That reproduces the 16:9 HUD inside a centred 16:9 box. HUD **texts** are in screen units:
+x × **(16/9)/ratio**, y × 1.
+
+### 4.2 Spread (user choice)
+
+A strict 16:9 box made "Press F2 to start" cover the stud counter, so the corner groups are pushed outward instead of
+scaled: 3D elements `x' = Ky·x + copysign(D, x)` with D = 0.85 · Ky · 0.775 (camera units; 0.775 = portrait x),
+texts `x' = 0.5·x ± 0.3315/0.324` (screen units, P2/P1 side, tuned by eye at 32:9). Scaling x by a spread factor
+instead broke the offsets between portrait, hearts and name. **TODO**: express the text shift as a formula of the ratio
+(only 32:9 has been tuned).
+
+### 4.3 Draw paths and what each one gets
+
+All hooks are at function entry and select by **return address** (a sign-based shift applied to every caller split
+centred things in two: the 100% stud bar, the character grid, the aim reticle).
+
+| Function | Caller (return) | What | Correction |
+|---|---|---|---|
+| `FUN_007c4350` (x arg3, y arg4, size arg6) | `0x9475CA`, `0x44FB71`, `0x9570A3`, `0x957123`, `0x923E57`, `0x923ED3` | corner portraits (HUD, character select, free play) | Ky + shift |
+| | `0x7D0EC6`, `0x7D11C7`, `0x7D123D` | select grid icons, cursor, player 2 marker | x × Kx, y/size × Ky (layout uses (4/3)/ratio) |
+| | `0x403445` | portrait ↔ grid move animation (`FUN_00403160`, esi: x +0x14→+0x18, y +0x1C→+0x20) | each end mapped, lerp with t from y (`asm/asm_anim.s`) |
+| | `0x44FDD9` | big centre preview, flies to the portrait | blend from Ky (y 0.375) to HUD (y 0.745) (`asm_blend.s`) |
+| | `0x450A0D` | free play lineup (y 0.19), flies to the portrait | blend from x × Kx to HUD above y 0.3 |
+| | `0x7BF4ED` | button prompt icon | none (see open items) |
+| `FUN_006ce180` (x, y, z, sx, sy, sz) | HUD function `0x9467C0..0x949000` | stud counter coin | Ky + shift |
+| | `0x6EB4D0..0x6EB800` (hub counter), `0x9455C0..0x945A00` (100% stud bar) | | Ky, no shift |
+| | others (via `7c4350`, prompts, reticle) | | none |
+| `FUN_007cd020` (thiscall; +8 x, +0xC y, +0x10 spacing, +0x14 scale) | HUD function | hearts | x/y Ky + shift, spacing Ky, scale untouched |
+| `FUN_005af6b0` (text, x, y, 1, sx, sy, sz) | `0x942000..0x949000` | HUD texts (name on switch, "Press F2", counters) | x × (16/9)/ratio ± shift |
+
+Hooking `FUN_006d97b0` (character head) directly crashed: other callers pass other data.
+
+### 4.4 Hub (dock) stud counter
+
+`FUN_006eb4d0` draws the digits at x, then the coins at x ∓ (W·0.5 + gap·size), W = measured text width
+`[0xF57640]`, gap `[0xE0D264]`: the same layout as LEGO Star Wars II's cantina counter. W is in screen units, so its
+two reads (`0x6EB641`, `0x6EB6E3`) are multiplied by ratio/(16/9). The left/right coin positions are also stored per
+player in `[0xF6D1B0]`/`[0xF6D1B4]` (`0x6EB667`, `0x6EB70B`) and copied every frame into the flying stud's target
+`+0x40` by `FUN_006bff70`: those stores now write the drawn (Ky-scaled) value, otherwise collected studs flew to the
+old position and jumped.
+
+### 4.5 Flying stud target
+
+For HUD counters the target `+0x40/+0x44` gets the same mapping as the coin (x: Ky + shift, y: Ky), except when it
+is 0 (set later) or equal to a hub coin global (already mapped).
+
+### 4.6 Open items
+
+- **Button prompt above the character** (compass "K"): at 32:9 it follows the character, at 16:9 it stays centred.
+  `FUN_007bf320` (called from `FUN_007bf700`, world position from `FUN_007bf500`) draws an icon (7c4350, ret
+  `0x7BF4ED`) and a glyph (`FUN_005a8510`, ret `0x7BF39D`); forcing either x to 0 changed nothing, so the screen
+  position comes from an earlier transform.
+- **Stud counter number below its coin** inside levels (also 21:9): to check with the HUD fix in place.
+- Check 21:9 (2560x1080) and 16:9 with everything applied.
+- **Stutter**: not yet investigated.
+
+### 4.7 Live patch layout (`.text` slack after `0xA313EA`, all below `0xA32000`)
+
+`0xA31400` 7c4350 dispatcher · `0xA317E0` blend constants, `0xA317F0` 0.6 · `0xA31800` stud cave · `0xA318F0`
+Kx/Ky · `0xA319E8..` HUD factors (`0xA319EC` shift, `0xA319F0` size Ky, `0xA319F4` position Ky, `0xA319F8` text x)
+· `0xA31A70` text shift P2/P1, `0xA31A78` text y · `0xA31A80` text hook · `0xA31B00` hearts · `0xA31C00` W stub,
+`0xA31C20/40` hub target stubs, `0xA31CF0` W factor · `0xA31D00` 6ce180 dispatcher · `0xA31F00` prompt test.
+Lesson: a cave that grew into a factor slot crashed the game; keep the map.
 
 ## 5. Tools
 
@@ -93,6 +146,11 @@ Tuning, then the formula:
 | `tools/research/watch_multi.py` | gdb: hardware write watchpoints on up to 4 addresses, logs writer and stack. |
 | `tools/research/catch_stud.py` | gdb: breakpoint on the stud arrival callback, dumps the stud record. |
 | `tools/research/stud_flight_live.py PID apply K [KY] \| k \| ky \| revert \| status` | Flying-stud fix, live. |
+| `tools/research/find_proj.py PID OUT.json` | Find perspective matrices in memory (compare two resolutions). |
+| `tools/research/apply_all.sh` | Apply every live HUD/stud patch at the current resolution (runs the scripts below). |
+| `tools/research/hud_live.py PID KPOS SHIFT` | Stud cave, 6ce180 and 7c4350 dispatchers, hub counter. Needs `asm/build.sh`. |
+| `tools/research/hud_text_live.py`, `hud_hearts_live.py`, `prompt_text_live.py` | Text, hearts, prompt hooks. |
+| `tools/research/asm/` | x86 snippets (anim, blend) and their build script. |
 | `tools/ghidra/Decomp.java` | Headless Ghidra post-script. |
 
 Never commit game executables or dumps.
