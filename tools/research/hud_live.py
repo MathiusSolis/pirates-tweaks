@@ -15,6 +15,8 @@ for _ in range(40):
     r, fov, asp = fl(0xF46540), fl(0xE06F20), fl(0xE06F28)
     if r > 0 and abs(asp * r - 1) < 0.01: break
     time.sleep(0.5)
+# FOVMUL (env): camera field of view multiplier (patched in fovmul_live.py); the HUD follows the real fov
+fov *= float(os.environ.get('FOVMUL', '1'))
 ky = math.tan(fov / 2) / math.tan(0.65625 / 2); kx = ky * r / (16 / 9)
 print(f'ratio {r:.4f} fov {fov:.4f} Kx {kx:.4f} Ky {ky:.4f}')
 KH = 0xA319F0
@@ -40,7 +42,9 @@ _chk += b'\x58'      # pop eax (flags kept)
 # 0x431FE0), floating portraits (character to buy 0x401087 / 0x41B740, donkey carrot 0x12011087 / 0x40DE80), ...
 _body = _a + _chk + b'\x74' + bytes([len(_sh)]) + _sh
 _skip_len = 1
-_do = b'\x58' + _body + b'\xeb' + bytes([_skip_len])          # pop eax; body; jmp over the skip pop
+# prompts (skip path): only the camera fov change, x/y * KF = tan(fov/2) / tan(fov_game/2) (1 with FOV 1.0), KF at 0xA317C8
+_prompt = fm_esi(0x58, 0xA317C8) + fm_esi(0x5c, 0xA317C8)
+_do = b'\x58' + _body + b'\xeb' + bytes([_skip_len + len(_prompt)])          # pop eax; body; jmp over the skip pop
 _sel = bytes.fromhex('50 8b 86 d0 00 00 00 3d 20 f3 7b 00')       # push eax; mov eax,[esi+0xD0]; cmp eax,0x7BF320
 _t2 = bytes.fromhex('85 c0')                                        # test eax,eax
 _t3 = bytes.fromhex('f7 86 90 00 00 00 00 00 40 00')                # test dword [esi+0x90], 0x400000
@@ -49,7 +53,7 @@ n_after_je = len(_t2) + 2 + len(_t3) + 6 + len(_do)
 n_after_jnz = len(_t3) + 6
 n_after_jz = len(_do)
 stud = _sel + b'\x0f\x84' + struct.pack('<i', n_after_je) + _t2 + b'\x75' + bytes([n_after_jnz]) + _t3 \
-    + b'\x0f\x84' + struct.pack('<i', n_after_jz) + _do + b'\x58' + bytes.fromhex('f6869000000002') + b'\x68' + u32(0x7E369F) + b'\xc3'
+    + b'\x0f\x84' + struct.pack('<i', n_after_jz) + _do + b'\x58' + _prompt + bytes.fromhex('f6869000000002') + b'\x68' + u32(0x7E369F) + b'\xc3'
 assert len(stud) < 0xF0
 patches.append((0x7E3698, bytes.fromhex('f6869000000002'), 0xA31800, stud, jmp(0x7E3698, 0xA31800) + b'\x90\x90'))
 # 6ce180: skip if called from 7c4350 (handled there); hub counter coins (FUN_006eb4d0) are scaled but not shifted.
@@ -142,7 +146,9 @@ try:
     m.seek(0xA317F0); m.write(struct.pack('<f', 0.6))
     m.seek(0xA317E0); m.write(struct.pack('<4f', 0.375, 1 / (0.745 - 0.375), 0.3, 1 / (0.745 - 0.3)))
     m.seek(0xA31CF8); m.write(struct.pack('<2f', FPV, FPYV))
-    m.seek(0xA318F0); m.write(struct.pack('<2f', kx, ky)); m.seek(KH); m.write(struct.pack('<2f', ky, ky if KPV is None else KPV)); m.seek(DI); m.write(struct.pack('<f', DIV))
+    m.seek(0xA318F0); m.write(struct.pack('<2f', kx, ky))
+    fov_game = (1 / r + 0.75) * 0.5
+    m.seek(0xA317C8); m.write(struct.pack('<f', math.tan(fov / 2) / math.tan(fov_game / 2))); m.seek(KH); m.write(struct.pack('<2f', ky, ky if KPV is None else KPV)); m.seek(DI); m.write(struct.pack('<f', DIV))
     for s, o, cv, code, hook in patches:
         cur = rd(s, len(hook))
         if cur == hook: m.seek(cv); m.write(code); print(hex(s), 'cave rewritten'); continue

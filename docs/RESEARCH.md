@@ -131,6 +131,14 @@ and its counter with `FUN_005a8510` at the same x (±0.35). The text is already 
 y × Ky·0.949, and the right one (compass) −0.01 at 32:9 (scaled with the free side space), tuned by eye
 (`panel_live.py`, hook for callers `0x819970..0x81A600`). The stud bar is `FUN_009455c0` (Ky, no shift).
 
+### 4.4c Pause screen bottle and the key under a character to buy
+
+- The pause screen draws its bottle with `FUN_0081b120` (`FUN_006ce3f0` from `0x81B396`), a variant of the chapter
+  panel's bottle: same correction (hook range `0x81B120..0x81B500`).
+- The floating portrait routine `0x41B740` draws the portrait (`7c4350`, ret `0x41AF1C`) and the key "(K)" under a
+  character to buy (`FUN_005a8510`, ret `0x41B146`) at the same x. The record is corrected for the portrait, so the
+  key text gets the inverse: x × KF/Kx, y × KF/Ky (KF: field of view change, below).
+
 ### 4.5 Flying effect records: studs, auto-aim marker, button prompts
 
 The flying-stud start hook (`0x7E3698`, end of `FUN_007e3590`) runs for every record of the effect table (`0x80`
@@ -163,6 +171,15 @@ Kx/Ky · `0xA319E8..` HUD factors (`0xA319EC` shift, `0xA319F0` size Ky, `0xA319
 · `0xA31A70` text shift P2/P1, `0xA31A78` text y · `0xA31A80` text hook · `0xA31B00` hearts · `0xA31C00` W stub,
 `0xA31C20/40` hub target stubs, `0xA31CF0` W factor · `0xA31D00` 6ce180 dispatcher · `0xA31F00` prompt test.
 Lesson: a cave that grew into a factor slot crashed the game; keep the map.
+
+## 4.8 Camera field of view (option)
+
+The gameplay camera's vertical field of view is **(1/ratio + 0.75) × 0.5** (`0x7F8D80`, `0x7F9EA0`; the `× 0.5` at
+`0x7F8D9B` / `0x7F9EB5`): 0.656 at 16:9, 0.586 at 21:9, 0.516 at 32:9, so wide screens see less vertically. A
+multiplier on that value zooms the camera out (`fovmul_live.py`; tested ×1.15 to ×1.4 at 32:9). `[0xE06F20]`
+follows it, and every HUD factor is computed from the live value, so the HUD keeps its size. Button prompts, which
+are not otherwise corrected, get KF = tan(fov/2) / tan(fov_game/2) (1 with the multiplier at 1). Planned as an INI
+option, default 1.0 (taste and screen height). `0x81F050` writes another camera that is not the visible one.
 
 ## 5. Stutter
 

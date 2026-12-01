@@ -6,8 +6,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from lpcommon im
 pid = int(sys.argv[1]); SITE, CAVE, K = 0x6CE3F0, 0xA31B60, 0xA31BF0
 PRO = bytes.fromhex('558bec83e4f0')
 body = xs2_esp(4, K, 0xA31CE0) + fm_esp(8, K + 8) + fm_esp(0x10, K + 4) + fm_esp(0x14, K + 4) + fm_esp(0x18, K + 4)
-code = bytes.fromhex('813c24') + u32(0x819970) + b'\x72' + bytes([9 + len(body)]) \
-     + bytes.fromhex('813c24') + u32(0x81A600) + b'\x73' + bytes([len(body)]) + body + PRO
+# ranges: FUN_00819970 + bottle layers (0x819970..0x81A600) and FUN_0081b120 (pause screen bottle, 0x81B120..0x81B500)
+code = bytes.fromhex('813c24') + u32(0x819970) + b'\x72' + bytes([27 + len(body)]) \
+     + bytes.fromhex('813c24') + u32(0x81A600) + b'\x72' + bytes([18]) \
+     + bytes.fromhex('813c24') + u32(0x81B120) + b'\x72' + bytes([9 + len(body)]) \
+     + bytes.fromhex('813c24') + u32(0x81B500) + b'\x73' + bytes([len(body)]) + body + PRO
 code += b'\xe9' + struct.pack('<i', (SITE + 6) - (CAVE + len(code) + 5))
 assert CAVE + len(code) <= K
 hook = b'\xe9' + struct.pack('<i', CAVE - (SITE + 5)) + b'\x90'
