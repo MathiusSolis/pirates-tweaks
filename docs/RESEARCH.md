@@ -116,6 +116,14 @@ player in `[0xF6D1B0]`/`[0xF6D1B4]` (`0x6EB667`, `0x6EB70B`) and copied every fr
 `+0x40` by `FUN_006bff70`: those stores now write the drawn (Ky-scaled) value, otherwise collected studs flew to the
 old position and jumped.
 
+### 4.4b Chapter panel (dock)
+
+Standing at a chapter in the dock shows bottle / stud bar / compass with their counters below. `FUN_00819970` draws
+each icon with `FUN_006ce3f0` (3D model: x, y, z, sx, sy, sz; the bottle in three layers from `0x81A370..0x81A4B0`)
+and its counter with `FUN_005a8510` at the same x (±0.35). The text is already right; the icons get x × Kx, size × Ky,
+y × Ky·0.949, and the right one (compass) −0.01 at 32:9 (scaled with the free side space), tuned by eye
+(`panel_live.py`, hook for callers `0x819970..0x81A600`). The stud bar is `FUN_009455c0` (Ky, no shift).
+
 ### 4.5 Flying effect records: studs, auto-aim marker, button prompts
 
 The flying-stud start hook (`0x7E3698`, end of `FUN_007e3590`) runs for every record of the effect table (`0x80`

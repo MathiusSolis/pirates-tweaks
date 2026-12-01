@@ -14,10 +14,13 @@ import math
 r, fov = $R, $FOV
 s = max(0.0, 0.748 * (1 - (16 / 9) / r))
 sx = 1 / (math.tan(fov / 2) * r)
-print('SH=%f TP=%f TN=%f TX=%f' % (s * 1.455 / sx, s * 0.886, s * 0.866, min(1.0, (16 / 9) / r)))")
+print('SH=%f TP=%f TN=%f TX=%f KX=%f PY=%f PDX=%f' % (s * 1.455 / sx, s * 0.886, s * 0.866, min(1.0, (16 / 9) / r),
+      $KY * r / (16 / 9), $KY * (0.949 if r > 16 / 9 + 0.01 else 1), -0.02 * max(0.0, 1 - (16 / 9) / r)))")
 python3 hud_live.py $P $KY $SH $PKX $PKY | head -1
 python3 hud_hearts_live.py $P apply >/dev/null
 python3 hud_text_live.py $P apply $TX 1 >/dev/null
 python3 hud_text_live.py $P shift $TP $TN >/dev/null
 python3 hud_text_live.py $P y 1
+# chapter panel icons (bottle, compass): x * Kx, size * Ky, y * Ky*0.949, compass -0.01 at 32:9 (tuned by eye)
+DXP=$PDX python3 panel_live.py $P $KX $KY $PY >/dev/null
 echo "shift 3D $SH, text $TP / $TN"

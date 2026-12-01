@@ -17,6 +17,7 @@ wider than 16:9.
 | HUD (portraits, hearts, counters, texts) too large and cut at the top of the screen (32:9) | Solved and tested live at 3840x1080 and 2560x1080, not yet in the `.asi` |
 | Hub (dock) stud counter: coins on top of the digits | Solved live, not yet in the `.asi` |
 | 100% stud bar cut at the top | Solved live, not yet in the `.asi` |
+| Dock chapter panel: bottle and compass beside their counters instead of above | Solved live, not yet in the `.asi` |
 | Character select (grid, cursor, animations, free play lineup): icons too large and overlapping | Solved live, not yet in the `.asi` |
 | Button prompts (compass key, buy, ride) and the auto-aim marker | Solved live, not yet in the `.asi` |
 | The stud counter's number is drawn below its coin (inside levels, also at 21:9) | Solved by the HUD fix |
