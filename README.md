@@ -6,6 +6,8 @@
 > needed to check, rebuild or improve the work is in this repository, so that someone with that expertise can verify
 > it or take it further. See [docs/RESEARCH.md](docs/RESEARCH.md).
 
+**English** · [Español](README.es.md)
+
 Fixes for **LEGO Pirates of the Caribbean: The Video Game** (PC, Steam version, `LEGOPirates.exe` 1.1.0.0): wide
 screens from 16:9 up to 32:9, and stutter above 60 fps.
 
