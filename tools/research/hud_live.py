@@ -34,7 +34,11 @@ _a = fm_esi(0x58, 0xA318F0) + fm_esi(0x70, 0xA318F0) + fm_esi(0x5c, 0xA318F4) + 
 _sh = xs_esi(0x40, KP, DI)
 _chk = bytes.fromhex('50 8b 46 40 01 c0 74 11 8b 46 40 3b 05') + u32(0xF6D1B0) + bytes.fromhex('74 06 3b 05') + u32(0xF6D1B4)
 _chk += b'\x58'      # pop eax (flags kept)
-stud = _a + _chk + b'\x74' + bytes([len(_sh)]) + _sh + bytes.fromhex('f6869000000002') + b'\x68' + u32(0x7E369F) + b'\xc3'
+# only stud (flags & 0xFFF == 0x12D) and auto-aim marker (0x0C7) records: the same effect system draws button prompts ("(K)", flags 0x1087),
+# which must not be touched.
+_body = _a + _chk + b'\x74' + bytes([len(_sh)]) + _sh
+_isstud = bytes.fromhex('50 8b 86 90 00 00 00 25 ff 0f 00 00 3d 2d 01 00 00 74 05 3d c7 00 00 00 58')   # 0x12D studs, 0x0C7 auto-aim marker
+stud = _isstud + b'\x75' + bytes([len(_body)]) + _body + bytes.fromhex('f6869000000002') + b'\x68' + u32(0x7E369F) + b'\xc3'
 assert len(stud) < 0xF0
 patches.append((0x7E3698, bytes.fromhex('f6869000000002'), 0xA31800, stud, jmp(0x7E3698, 0xA31800) + b'\x90\x90'))
 # 6ce180: skip if called from 7c4350 (handled there); hub counter coins (FUN_006eb4d0) are scaled but not shifted.

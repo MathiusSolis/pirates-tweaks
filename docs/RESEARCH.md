@@ -116,17 +116,26 @@ player in `[0xF6D1B0]`/`[0xF6D1B4]` (`0x6EB667`, `0x6EB70B`) and copied every fr
 `+0x40` by `FUN_006bff70`: those stores now write the drawn (Ky-scaled) value, otherwise collected studs flew to the
 old position and jumped.
 
-### 4.5 Flying stud target
+### 4.5 Flying effect records: studs, auto-aim marker, button prompts
+
+The flying-stud start hook (`0x7E3698`, end of `FUN_007e3590`) runs for every record of the effect table (`0x80`
+records of `0xE0`, pointer at `[0xF78ACC]`). The same records draw the auto-aim marker and the button prompts
+("(K)" above the character: `FUN_007e4770` draws the text with `FUN_005a8510`). Applying Kx/Ky to all of them made
+the prompts follow the character at wide ratios (fixed at 16:9). Kind = flags `[+0x90] & 0xFFF`:
+
+| Kind | Records | Correction |
+|---|---|---|
+| `0x12D` | studs | Kx/Ky start + target mapping |
+| `0x0C7` | auto-aim marker (`0x5010C7`, `0x4110C7`) | same as studs (without it the marker is off the target) |
+| `0x087` | button prompts (`0x1087` text, `0x2301087` button glyph) | none |
+
+### 4.5b Flying stud target
 
 For HUD counters the target `+0x40/+0x44` gets the same mapping as the coin (x: Ky + shift, y: Ky), except when it
 is 0 (set later) or equal to a hub coin global (already mapped).
 
 ### 4.6 Open items
 
-- **Button prompt above the character** (compass "K"): at 32:9 it follows the character, at 16:9 it stays centred.
-  `FUN_007bf320` (called from `FUN_007bf700`, world position from `FUN_007bf500`) draws an icon (7c4350, ret
-  `0x7BF4ED`) and a glyph (`FUN_005a8510`, ret `0x7BF39D`); forcing either x to 0 changed nothing, so the screen
-  position comes from an earlier transform.
 - **Stutter**: not yet investigated.
 
 ### 4.7 Live patch layout (`.text` slack after `0xA313EA`, all below `0xA32000`)
