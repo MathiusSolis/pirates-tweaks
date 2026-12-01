@@ -6,26 +6,30 @@
 > needed to check, rebuild or improve the work is in this repository, so that someone with that expertise can verify
 > it or take it further. See [docs/RESEARCH.md](docs/RESEARCH.md).
 
-Fixes for **LEGO Pirates of the Caribbean: The Video Game** (PC, Steam version, `LEGOPirates.exe` 1.1.0.0) on screens
-wider than 16:9.
+Fixes for **LEGO Pirates of the Caribbean: The Video Game** (PC, Steam version, `LEGOPirates.exe` 1.1.0.0): wide
+screens from 16:9 up to 32:9, and stutter above 60 fps.
 
-## Status: work in progress
+## What it fixes
 
-| Problem on wide screens | State |
+Tested by the author at 3840x1080 (32:9), 2560x1080 (21:9) and 1920x1080 (16:9).
+
+| Problem | With PiratesTweaks |
 |---|---|
-| A collected stud **jumps** before it flies to the counter (any screen wider than 16:9) | **Fixed** in this version. Tested at 1920x1080, 2560x1080 and 3840x1080 |
-| HUD (portraits, hearts, counters, texts) too large and cut at the top of the screen (32:9) | Solved and tested live at 3840x1080 and 2560x1080, not yet in the `.asi` |
-| Hub (dock) stud counter: coins on top of the digits | Solved live, not yet in the `.asi` |
-| 100% stud bar cut at the top | Solved live, not yet in the `.asi` |
-| Dock chapter panel: bottle and compass beside their counters instead of above | Solved live, not yet in the `.asi` |
-| Character select (grid, cursor, animations, free play lineup) and the story mode character wheel | Solved live, not yet in the `.asi` |
-| Pause screen bottle; button prompts (compass key, buy, ride), floating portraits (character to buy, the donkey's carrot) and the auto-aim marker and cursor | Solved live, not yet in the `.asi` |
-| The stud counter's number is drawn below its coin (inside levels, also at 21:9) | Solved by the HUD fix |
-| Stutter above 60 fps in the dock, in some level areas and in loading transitions: the game capped itself to 60 fps during every area preload | Fixed live, not yet in the `.asi` |
+| HUD (portraits, hearts, counters, texts) too large and cut at the top on wide screens; the counter's number below its coin | Same size as at 16:9, the player groups pushed towards the screen sides |
+| Collected studs jump before they fly to the counter | They fly from where they were to the coin |
+| Dock (hub) stud counter: coins on top of the digits | Coin, digits, coin |
+| Dock chapter panel and pause screen: bottle and compass beside their counters | Above their counters |
+| 100% stud bar cut at the top | Visible, centred |
+| Character select (dock, free play) and the story mode character wheel: icons too large and overlapping, animations jumping | Laid out as at 16:9, smooth animations |
+| Floating portraits (character to buy, the donkey's carrot) follow the player instead of staying over their object | Fixed over their object |
+| Auto-aim: cursor and target out of step | The target locks as in the original game |
+| **Stutter** above 60 fps when walking between areas (dock, some levels, loading transitions): the game capped itself to 60 fps during every area preload | Smooth at any frame rate |
 
-The game runs fine above 60 fps; frame rate is not in scope.
+Optional: **camera field of view** multiplier (see Settings). On wide screens the game narrows the vertical view; a
+value like 1.2 shows more of the level. The HUD and effects follow it.
 
-Planned option: camera field of view multiplier (zoom out), default 1.0 = original.
+Not supported: screens wider than 32:9 (the levels are not modelled that far to the sides). Narrower than 16:9 is left
+as the game draws it.
 
 ## Installation
 
@@ -33,9 +37,10 @@ Requirements:
 - The **Steam** version, `LEGOPirates.exe` 1.1.0.0. Other versions are detected and left alone (see the log).
 - An ASI loader: [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader), Win32 build, renamed to
   **`dinput8.dll`** (the game loads DirectInput 8).
+- In the game's options, the aspect ratio must be the automatic one (from the screen), the default.
 
 Steps:
-1. Copy `dinput8.dll` and `PiratesTweaks.asi` into the game folder, next to `LEGOPirates.exe`.
+1. Copy `dinput8.dll`, `PiratesTweaks.asi` and `PiratesTweaks.ini` into the game folder, next to `LEGOPirates.exe`.
 2. **Linux / Steam Deck (Proton):** Wine only uses a native `dinput8.dll` when asked. Steam launch options:
    ```
    WINEDLLOVERRIDES="dinput8=n,b" %command%
@@ -45,10 +50,26 @@ Steps:
    ```
    WINE_FULLSCREEN_FSR=1 WINE_FULLSCREEN_FSR_CUSTOM_MODE=3840x1080 WINEDLLOVERRIDES="dinput8=n,b" %command%
    ```
-3. Start the game. `PiratesTweaks.log` appears next to the `.asi` and says `Installed`; the first collected studs are
-   logged with the factors used.
+3. Start the game. `PiratesTweaks.log` appears next to the `.asi`, for example:
+   ```
+   PiratesTweaks 1.0
+   Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)
+   Screen ratio 3.5556: wide-screen fixes on
+   ```
 
-To uninstall, delete `PiratesTweaks.asi`. There is nothing to configure.
+The screen shape is read from the game all the time: changing the resolution in game needs no restart.
+To uninstall, delete `PiratesTweaks.asi`.
+
+## Settings (`PiratesTweaks.ini`)
+
+```ini
+[PiratesTweaks]
+FOV = 1.0
+```
+
+| Key | Meaning |
+|---|---|
+| `FOV` | Camera field of view multiplier, 0.5 to 2.0. `1.0` = the game's camera. Higher values move the view out. The right value depends on taste and on the screen's physical height: 1.2 suits a 32:9 screen of 1080 pixels height; a taller screen of the same shape may need none. |
 
 ## Building from source
 
@@ -57,23 +78,25 @@ On Arch / CachyOS:
 ```sh
 sudo pacman -S mingw-w64-gcc python
 make          # builds PiratesTweaks.asi
-make dist     # dist/PiratesTweaks-0.1.zip: PiratesTweaks.asi, README.md, LICENSE
+make dist     # dist/PiratesTweaks-1.0.zip: PiratesTweaks.asi, PiratesTweaks.ini, README.md, LICENSE
 ```
 
 Any i686 MinGW-w64 toolchain works on other systems. The whole mod is `src/piratestweaks.c`.
 
-## How the stud fix works (short version)
+## How it works (short version)
 
-- A collected stud flies to the counter. Its start point and size are computed with the **world camera**, but it is
-  drawn in the **HUD**, which uses a fixed 16:9 space and the engine's 16:9 field of view (0.65625 rad).
-- The game narrows the world camera's field of view as the screen gets wider (16:9 0.65625, 21:9 0.5859, 32:9 0.5156),
-  so on wide screens the two do not match and the stud jumped (sideways and down).
-- At the end of the start-point function (`0x7E3698`) the mod corrects the start point and size:
-  - Ky = tan(world fov / 2) / tan(0.65625 / 2) for the vertical position;
-  - Kx = Ky × ratio / (16/9) for the horizontal position and the size.
-- The factors are computed for every stud from the live camera, because right after a resolution change the
-  camera values are briefly stale. At 16:9 both factors are 1 (the original behaviour).
-- The code is decrypted at start (SteamStub): the mod waits for the original bytes before patching.
+- The game draws its HUD, menus and on-screen effects as small 3D objects through the **world camera**. On wide screens
+  the game narrows that camera's field of view (16:9 0.656, 21:9 0.586, 32:9 0.516 rad), so all of them grew, went off
+  screen or drifted away from what they belong to. The mod scales them back to their 16:9 look with factors computed
+  from the live camera: Ky = tan(fov/2) / tan(0.65625/2) for sizes and heights, Kx = Ky × ratio/(16/9) where the
+  game already squeezes widths, and screen-space texts by (16/9)/ratio.
+- Each draw function is hooked at its entry and corrects only the callers that need it (selected by return address);
+  everything else is left as the game draws it.
+- Stutter: while the next area is preloaded, the frame limiter changed its target to 60 fps. One byte removes that.
+- The fixes were first tested live on the running game; the mod writes the same code (`src/caves.h`, generated by
+  `tools/research/dump_caves.py`) into the empty end of the executable's code section, and a thread updates the
+  correction factors. The code is decrypted at start (SteamStub): the mod waits for the original bytes before
+  patching and patches nothing if they never match.
 
 Details in [docs/RESEARCH.md](docs/RESEARCH.md).
 
@@ -85,7 +108,7 @@ TrilogyTweaks (LEGO Star Wars II), Lego Star Wars (2005) Fix – Widescreen Extr
 ## Credits
 
 - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) by ThirteenAG.
-- Tools: Ghidra, capstone, gdb, GNU binutils / MinGW-w64.
+- Tools: Ghidra, capstone, gdb, perf, GNU binutils / MinGW-w64.
 
 ## License
 
