@@ -1,36 +1,70 @@
 /*
  * PiratesTweaks for LEGO Pirates of the Caribbean: The Video Game (PC, Steam, LEGOPirates.exe 1.1.0.0).
  *
- * Flying studs: a collected stud flies to the HUD counter from a start point computed with the world camera
- * (FUN_007e3590, esi = flying-effect record of 0xE0 bytes: +0x58 start x, +0x5C start y in camera units, +0x70 start
- * size). The HUD is drawn in a 16:9 space with the engine's 16:9 field of view (0.65625), while the world camera
- * changes its field of view with the screen shape (16:9 0.65625, 21:9 0.5859, 32:9 0.5156). On any screen wider
- * than 16:9 the stud therefore jumped before flying. At the end of that function (0x7E3698, reached on every path)
- * the start point and size are corrected:
- *   Ky = tan(fov_world / 2) / tan(0.65625 / 2)        start y *= Ky
- *   Kx = Ky * ratio / (16 / 9)                        start x *= Kx, start size *= Kx
- * The factors are computed for every stud from the live camera ([0xE06F20] field of view) and screen ratio
- * ([0xF46540]); right after a resolution change the camera copies are briefly stale, so nothing is cached.
+ * Wide screens (16:9 up to 32:9): the HUD, menus, counters and on-screen effects are drawn with the world camera,
+ * whose field of view narrows as the screen gets wider, so on wide screens they were too large, cut off, overlapping
+ * or misplaced. Stutter: the frame limiter dropped to 60 fps while an area was being preloaded. Option: camera field
+ * of view multiplier (zoom out).
+ *
+ * How it is built: every fix was first tested live on the running game (the Python scripts in tools/research). The code caves those
+ * scripts write into the zero-filled end of .text (0xA31400..0xA32000) and the hook bytes were dumped from the game
+ * into caves.h (tools/research/dump_caves.py). This mod writes the same bytes, and a thread keeps the correction
+ * factors (float slots inside that block) up to date from the camera. See docs/RESEARCH.md.
  *
  * The executable is protected by SteamStub: the code is decrypted after start-up, so the mod waits until the
- * original bytes appear at the hook site and patches nothing if they never match.
+ * original bytes appear at every hook site and patches nothing if they never match.
  */
 #include <windows.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
 
-#define SITE_STUD     0x007E3698u   /* test byte [esi+0x90], 2 (7 bytes), then jne */
-#define RATIO_ADDR    0x00F46540u   /* screen width / height */
-#define FOV_ADDR      0x00E06F20u   /* world camera field of view (radians) */
-#define HUD_FOV       0.65625f      /* engine 16:9 field of view, used for the HUD */
-#define BASE_RATIO    (16.0f / 9.0f)
+#include "caves.h"
 
-static const unsigned char k_orig_stud[7] = {0xF6, 0x86, 0x90, 0x00, 0x00, 0x00, 0x02};
+#define VERSION "1.0"
+
+/* Game data */
+#define CAM_FOV        0x00E06F20u  /* world camera vertical field of view (radians), live */
+#define CAM_ASPECT     0x00E06F28u  /* world camera aspect = 1 / screen ratio as the game uses it */
+#define FOV_MUL_SITE1  0x007F8D9Bu  /* fmul qword [0xA727B0] (0.5) in the gameplay camera fov formula */
+#define FOV_MUL_SITE2  0x007F9EB5u
+#define GAME_HALF      0x00A727B0u  /* the game's double 0.5 */
+#define BASE_RATIO     (16.0 / 9.0)
+#define MAX_RATIO      (32.0 / 9.0)
+
+/* Factor slots inside the cave block (see docs/RESEARCH.md, "Live patch layout") */
+#define F_ARROWS       0xA317B0u    /* aim arrows size: KF^2 */
+#define F_CURSOR_X     0xA317B8u    /* aim cursor: ratio/(16/9) * KF */
+#define F_CURSOR_Y     0xA317BCu    /* aim cursor: KF */
+#define F_AIM_X        0xA317C0u    /* auto-aim marker record: Kx */
+#define F_AIM_Y        0xA317C4u    /* auto-aim marker record: Ky */
+#define F_PROMPT       0xA317C8u    /* button prompts: 1 (they follow the camera) */
+#define F_FOV_HALF     0xA317D0u    /* double: 0.5 * FOV multiplier */
+#define F_KX           0xA318F0u    /* flying effects (studs...): Kx */
+#define F_KY           0xA318F4u    /* flying effects: Ky */
+#define F_SHIFT        0xA319ECu    /* HUD corner groups: outward shift, camera units */
+#define F_SIZE         0xA319F0u    /* HUD 3D: size * Ky */
+#define F_POS          0xA319F4u    /* HUD 3D: position * Ky */
+#define F_TEXT_X       0xA319F8u    /* HUD texts: x * (16/9)/ratio */
+#define F_TEXT_SIZE    0xA319FCu    /* HUD texts: size (1) */
+#define F_TEXT_SHIFT_P 0xA31A70u    /* HUD texts: outward shift, player 2 side */
+#define F_TEXT_SHIFT_N 0xA31A74u    /* HUD texts: outward shift, player 1 side (negative) */
+#define F_TEXT_Y       0xA31A78u    /* HUD texts: y (1) */
+#define F_PANEL_X      0xA31BF0u    /* chapter panel icons: x * Kx */
+#define F_PANEL_SIZE   0xA31BF4u    /* chapter panel icons: size * Ky */
+#define F_PANEL_Y      0xA31BF8u    /* chapter panel icons: y * Ky * 0.949 */
+#define F_PANEL_DXP    0xA31CE0u    /* chapter panel: right icon offset */
+#define F_PANEL_DXN    0xA31CE4u    /* chapter panel: left icon offset */
+#define F_HUB_WIDTH    0xA31CF0u    /* hub counter: text width * ratio/(16/9) */
+#define F_PROMPT_ICON  0xA31CF8u    /* button prompt icon x, y (1, 1) */
+#define F_BUYKEY_X     0xA31FF0u    /* key under a character to buy: 1/Kx */
+#define F_BUYKEY_Y     0xA31FF4u    /* key under a character to buy: 1/Ky */
 
 static FILE *g_log;
-static volatile LONG g_logged;
+static double g_fov_mul = 1.0;
+static int g_ws_state = -1;   /* last state logged: 0 nothing to fix, 1 on, 2 not supported */
 
 static void Log(const char *fmt, ...)
 {
@@ -45,41 +79,62 @@ static void Log(const char *fmt, ...)
     fflush(g_log);
 }
 
-/* Called from StudStub with the flying-effect record. */
-void __cdecl FixStudStart(float *rec)
-{
-    float ratio = *(volatile float *)RATIO_ADDR;
-    float fov = *(volatile float *)FOV_ADDR;
-    float ky, kx;
+static void SetF(unsigned int addr, double v) { *(volatile float *)addr = (float)v; }
 
-    if (!(ratio > 0.5f && ratio < 10.0f) || !(fov > 0.05f && fov < 3.0f))
-        return;
-    ky = tanf(fov * 0.5f) / tanf(HUD_FOV * 0.5f);
-    kx = ky * ratio / BASE_RATIO;
-    rec[0x58 / 4] *= kx;   /* start x */
-    rec[0x5C / 4] *= ky;   /* start y */
-    rec[0x70 / 4] *= kx;   /* start size */
-    if (InterlockedIncrement(&g_logged) <= 3)
-        Log("Stud: ratio %.4f, world fov %.4f -> Kx %.4f, Ky %.4f", ratio, fov, kx, ky);
+static void Neutral(void)
+{
+    SetF(F_ARROWS, 1); SetF(F_CURSOR_X, 1); SetF(F_CURSOR_Y, 1); SetF(F_AIM_X, 1); SetF(F_AIM_Y, 1);
+    SetF(F_KX, 1); SetF(F_KY, 1); SetF(F_SHIFT, 0); SetF(F_SIZE, 1); SetF(F_POS, 1); SetF(F_TEXT_X, 1);
+    SetF(F_TEXT_SHIFT_P, 0); SetF(F_TEXT_SHIFT_N, 0); SetF(F_PANEL_X, 1); SetF(F_PANEL_SIZE, 1); SetF(F_PANEL_Y, 1);
+    SetF(F_PANEL_DXP, 0); SetF(F_PANEL_DXN, 0); SetF(F_HUB_WIDTH, 1); SetF(F_BUYKEY_X, 1); SetF(F_BUYKEY_Y, 1);
 }
 
-extern void StudStub(void);
+/* Recompute every factor from the live camera. The ratio is the camera's own (so the game's aspect option is
+ * respected). Wider than 32:9 or narrower than 16:9: neutral, the game draws as it always did. */
+static void UpdateFactors(void)
+{
+    float aspect = *(volatile float *)CAM_ASPECT;
+    float fov = *(volatile float *)CAM_FOV;
+    double r, fov_game, ky, kx, kf, s, sx, tx;
+    int state;
 
-/* esi = record. Registers and flags are restored; the displaced `test` runs last, its flags feed the jne. */
-__asm__(
-    ".intel_syntax noprefix\n"
-    ".text\n"
-    ".globl _StudStub\n"
-    "_StudStub:\n"
-    "    pushad\n"
-    "    push esi\n"
-    "    call _FixStudStart\n"
-    "    add esp, 4\n"
-    "    popad\n"
-    "    test byte ptr [esi+0x90], 2\n"
-    "    push 0x7E369F\n"
-    "    ret\n"
-    ".att_syntax\n");
+    if (!(aspect > 0.05f && aspect < 2.0f) || !(fov > 0.05f && fov < 3.0f))
+        return;
+    r = 1.0 / aspect;
+    state = r > MAX_RATIO + 0.01 ? 2 : (r > BASE_RATIO + 0.01 ? 1 : 0);
+    if (state != g_ws_state) {
+        g_ws_state = state;
+        Log("Screen ratio %.4f: %s", r, state == 1 ? "wide-screen fixes on" :
+            state == 2 ? "wider than 32:9, not supported: wide-screen fixes off" : "16:9 or narrower: nothing to fix");
+    }
+    if (state == 2 || r < BASE_RATIO - 0.01) {
+        Neutral();
+        return;
+    }
+    fov_game = (1.0 / r + 0.75) * 0.5;                       /* the game's own fov for this shape */
+    ky = tan(fov * 0.5) / tan(0.65625 * 0.5);                /* world camera vs the 16:9 HUD */
+    kx = ky * r / BASE_RATIO;
+    kf = tan(fov * 0.5) / tan(fov_game * 0.5);               /* FOV option (1 when off) */
+    s = 0.748 * (1.0 - BASE_RATIO / r);                      /* HUD spread, screen units (0 at 16:9) */
+    if (s < 0) s = 0;
+    sx = 1.0 / (tan(fov * 0.5) * r);
+    tx = BASE_RATIO / r;
+    if (tx > 1) tx = 1;
+
+    SetF(F_KX, kx); SetF(F_KY, ky);
+    SetF(F_AIM_X, kx); SetF(F_AIM_Y, ky);
+    SetF(F_ARROWS, kf * kf);
+    SetF(F_CURSOR_X, r / BASE_RATIO * kf); SetF(F_CURSOR_Y, kf);
+    SetF(F_SIZE, ky); SetF(F_POS, ky);
+    SetF(F_SHIFT, s * 1.455 / sx);
+    SetF(F_TEXT_X, tx);
+    SetF(F_TEXT_SHIFT_P, s * 0.886); SetF(F_TEXT_SHIFT_N, -s * 0.866);
+    SetF(F_PANEL_X, kx); SetF(F_PANEL_SIZE, ky);
+    SetF(F_PANEL_Y, ky * (state == 1 ? 0.949 : 1.0));
+    SetF(F_PANEL_DXP, -0.02 * (1.0 - tx)); SetF(F_PANEL_DXN, 0);
+    SetF(F_HUB_WIDTH, r / BASE_RATIO);
+    SetF(F_BUYKEY_X, 1.0 / kx); SetF(F_BUYKEY_Y, 1.0 / ky);
+}
 
 static int Write(uintptr_t addr, const void *bytes, size_t len)
 {
@@ -93,31 +148,89 @@ static int Write(uintptr_t addr, const void *bytes, size_t len)
     return 1;
 }
 
+static void ReadIni(const char *ini)
+{
+    char buf[64];
+
+    GetPrivateProfileStringA("PiratesTweaks", "FOV", "1.0", buf, sizeof buf, ini);
+    g_fov_mul = atof(buf);
+    if (!(g_fov_mul >= 0.5 && g_fov_mul <= 2.0)) {
+        Log("FOV = %s out of range (0.5..2.0), using 1.0", buf);
+        g_fov_mul = 1.0;
+    }
+}
+
+static int SiteIsOriginal(const struct site *s)
+{
+    return !IsBadReadPtr((void *)s->addr, s->len) && !memcmp((void *)s->addr, s->orig, s->len);
+}
+
 static DWORD WINAPI Install(LPVOID unused)
 {
-    unsigned char jmp[7];
-    int rel, i;
+    size_t i, n = sizeof k_sites / sizeof k_sites[0];
+    DWORD old;
+    int tries;
     (void)unused;
 
-    /* SteamStub decrypts .text after the DLL is loaded: wait for the original bytes. */
-    for (i = 0; i < 1200; i++) {
-        if (!IsBadReadPtr((void *)SITE_STUD, 16) && !memcmp((void *)SITE_STUD, k_orig_stud, sizeof k_orig_stud))
+    /* SteamStub decrypts .text after the DLL is loaded: wait until every site holds the expected original bytes. */
+    for (tries = 0; tries < 1200; tries++) {
+        for (i = 0; i < n && SiteIsOriginal(&k_sites[i]); i++)
+            ;
+        if (i == n)
             break;
         Sleep(50);
     }
-    if (i == 1200) {
-        Log("Expected code not found, not patching (not the Steam LEGOPirates.exe 1.1.0.0?)");
+    if (tries == 1200) {
+        Log("Expected code not found at 0x%X (%s): not the Steam LEGOPirates.exe 1.1.0.0? Nothing patched.",
+            k_sites[i].addr, k_sites[i].what);
         return 0;
     }
-    rel = (int)((uintptr_t)StudStub - (SITE_STUD + 5));
-    jmp[0] = 0xE9;
-    memcpy(jmp + 1, &rel, 4);
-    jmp[5] = jmp[6] = 0x90;
-    if (!Write(SITE_STUD, jmp, sizeof jmp)) {
-        Log("VirtualProtect failed, not patched");
+    for (i = 0; i < CAVE_HI - CAVE_LO; i++)
+        if (((volatile unsigned char *)CAVE_LO)[i]) {
+            Log("The end of .text (0x%X) is not empty: another mod uses it? Nothing patched.", CAVE_LO + (unsigned)i);
+            return 0;
+        }
+
+    /* The cave block also holds the factor slots: it stays writable (they are updated all the time). */
+    if (!VirtualProtect((void *)CAVE_LO, CAVE_HI - CAVE_LO, PAGE_EXECUTE_READWRITE, &old)) {
+        Log("VirtualProtect failed, nothing patched");
         return 0;
     }
-    Log("Installed: flying stud fix");
+    memcpy((void *)CAVE_LO, k_cave, sizeof k_cave);
+    *(volatile double *)F_FOV_HALF = 0.5 * g_fov_mul;
+    SetF(F_PROMPT, 1); SetF(F_TEXT_SIZE, 1); SetF(F_TEXT_Y, 1);
+    SetF(F_PROMPT_ICON, 1); SetF(F_PROMPT_ICON + 4, 1);
+    Neutral();
+    UpdateFactors();
+    FlushInstructionCache(GetCurrentProcess(), (void *)CAVE_LO, CAVE_HI - CAVE_LO);
+
+    for (i = 0; i < n; i++)
+        if (!Write(k_sites[i].addr, k_sites[i].hook, k_sites[i].len)) {
+            Log("Could not patch 0x%X (%s)", k_sites[i].addr, k_sites[i].what);
+            return 0;
+        }
+
+    if (g_fov_mul != 1.0) {
+        static const unsigned char fmul_m64[2] = {0xDC, 0x0D};
+        unsigned int target = F_FOV_HALF;
+        unsigned int fsite[2] = {FOV_MUL_SITE1, FOV_MUL_SITE2};
+        for (i = 0; i < 2; i++)
+            if (memcmp((void *)fsite[i], fmul_m64, 2) || *(unsigned int *)(fsite[i] + 2) != GAME_HALF)
+                break;
+        if (i < 2)
+            Log("Camera code not as expected at 0x%X, FOV option off", fsite[i]);
+        else {
+            Write(fsite[0] + 2, &target, 4);
+            Write(fsite[1] + 2, &target, 4);
+            Log("Camera field of view x%.2f", g_fov_mul);
+        }
+    }
+    Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
+
+    for (;;) {
+        UpdateFactors();
+        Sleep(10);
+    }
     return 0;
 }
 
@@ -125,16 +238,18 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
-        char path[MAX_PATH];
+        char path[MAX_PATH], ini[MAX_PATH];
         char *dot;
 
         DisableThreadLibraryCalls(inst);
         GetModuleFileNameA(inst, path, MAX_PATH);
         dot = strrchr(path, '.');
         if (dot) *dot = 0;
+        if ((size_t)snprintf(ini, sizeof ini, "%s.ini", path) >= sizeof ini) ini[0] = 0;
         strncat(path, ".log", MAX_PATH - strlen(path) - 1);
         g_log = fopen(path, "w");
-        Log("PiratesTweaks 0.1");
+        Log("PiratesTweaks " VERSION);
+        ReadIni(ini);
         CloseHandle(CreateThread(NULL, 0, Install, NULL, 0, NULL));
     }
     return TRUE;
