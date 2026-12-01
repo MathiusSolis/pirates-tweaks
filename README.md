@@ -18,8 +18,8 @@ wider than 16:9.
 | Hub (dock) stud counter: coins on top of the digits | Solved live, not yet in the `.asi` |
 | 100% stud bar cut at the top | Solved live, not yet in the `.asi` |
 | Dock chapter panel: bottle and compass beside their counters instead of above | Solved live, not yet in the `.asi` |
-| Character select (grid, cursor, animations, free play lineup): icons too large and overlapping | Solved live, not yet in the `.asi` |
-| Button prompts (compass key, buy, ride) and the auto-aim marker | Solved live, not yet in the `.asi` |
+| Character select (grid, cursor, animations, free play lineup) and the story mode character wheel | Solved live, not yet in the `.asi` |
+| Button prompts (compass key, buy, ride), floating portraits (character to buy, the donkey's carrot) and the auto-aim marker | Solved live, not yet in the `.asi` |
 | The stud counter's number is drawn below its coin (inside levels, also at 21:9) | Solved by the HUD fix |
 | Stutter above 60 fps in the dock, in some level areas and in loading transitions: the game capped itself to 60 fps during every area preload | Fixed live, not yet in the `.asi` |
 

@@ -98,7 +98,8 @@ centred things in two: the 100% stud bar, the character grid, the aim reticle).
 | | `0x403445` | portrait ↔ grid move animation (`FUN_00403160`, esi: x +0x14→+0x18, y +0x1C→+0x20) | each end mapped, lerp with t from y (`asm/asm_anim.s`) |
 | | `0x44FDD9` | big centre preview, flies to the portrait | blend from Ky (y 0.375) to HUD (y 0.745) (`asm_blend.s`) |
 | | `0x450A0D` | free play lineup (y 0.19), flies to the portrait | blend from x × Kx to HUD above y 0.3 |
-| | `0x7BF4ED` | button prompt icon | none (see open items) |
+| | `0x7BF4ED` | button prompt icon | none |
+| | `0x896CF9`, `0x896D84` | story mode character wheel slots | size × Ky (position from the wheel layout below) |
 | `FUN_006ce180` (x, y, z, sx, sy, sz) | HUD function `0x9467C0..0x949000` | stud counter coin | Ky + shift |
 | | `0x6EB4D0..0x6EB800` (hub counter), `0x9455C0..0x945A00` (100% stud bar) | | Ky, no shift |
 | | others (via `7c4350`, prompts, reticle) | | none |
@@ -106,6 +107,12 @@ centred things in two: the 100% stud bar, the character grid, the aim reticle).
 | `FUN_005af6b0` (text, x, y, 1, sx, sy, sz) | `0x942000..0x949000` | HUD texts (name on switch, "Press F2", counters) | x × (16/9)/ratio ± shift |
 
 Hooking `FUN_006d97b0` (character head) directly crashed: other callers pass other data.
+
+### 4.3b Story mode character wheel
+
+`FUN_00897050` (thiscall) places each wheel slot at centre + (sin · radius x, −cos · radius y); radius x is already
+divided by the screen ratio. Hooked at its entry: centre like a HUD portrait (Ky + shift), radius x × Kx, radius y ×
+Ky. The slot icons (`7c4350` from `0x896CF9`/`0x896D84`, `6ce180` from `FUN_00896710`) only get size × Ky.
 
 ### 4.4 Hub (dock) stud counter
 
@@ -135,7 +142,11 @@ the prompts follow the character at wide ratios (fixed at 16:9). Kind = flags `[
 |---|---|---|
 | `0x12D` | studs | Kx/Ky start + target mapping |
 | `0x0C7` | auto-aim marker (`0x5010C7`, `0x4110C7`) | same as studs (without it the marker is off the target) |
-| `0x087` | button prompts (`0x1087` text, `0x2301087` button glyph) | none |
+| `0x087` | button prompts (`0x1087` text with no draw routine, `0x2301087` glyph with routine `0x7BF320`) | none |
+| | floating portraits: character to buy (`0x401087`, routine `0x41B740`), donkey's carrot (`0x12011087`, routine `0x40DE80`) | same as studs |
+
+Selector in the hook: skip when the draw routine `+0xD0` is `0x7BF320`, or when there is no routine and bit
+`0x400000` is clear; correct everything else.
 
 ### 4.5b Flying stud target
 

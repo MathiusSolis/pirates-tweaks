@@ -34,11 +34,22 @@ _a = fm_esi(0x58, 0xA318F0) + fm_esi(0x70, 0xA318F0) + fm_esi(0x5c, 0xA318F4) + 
 _sh = xs_esi(0x40, KP, DI)
 _chk = bytes.fromhex('50 8b 46 40 01 c0 74 11 8b 46 40 3b 05') + u32(0xF6D1B0) + bytes.fromhex('74 06 3b 05') + u32(0xF6D1B4)
 _chk += b'\x58'      # pop eax (flags kept)
-# only stud (flags & 0xFFF == 0x12D) and auto-aim marker (0x0C7) records: the same effect system draws button prompts ("(K)", flags 0x1087),
-# which must not be touched.
+# Which effect records get the world -> HUD correction: everything drawn as an icon. Skip the button prompts: their text
+# ("(K)", flags 0x1087, no draw routine at +0xD0: drawn by the text loop FUN_007e4770) and their button glyph (draw
+# routine 0x7BF320). Corrected: studs (0x72012D, bit 0x400000, no routine), auto-aim marker (0x5010C7, routine
+# 0x431FE0), floating portraits (character to buy 0x401087 / 0x41B740, donkey carrot 0x12011087 / 0x40DE80), ...
 _body = _a + _chk + b'\x74' + bytes([len(_sh)]) + _sh
-_isstud = bytes.fromhex('50 8b 86 90 00 00 00 25 ff 0f 00 00 3d 2d 01 00 00 74 05 3d c7 00 00 00 58')   # 0x12D studs, 0x0C7 auto-aim marker
-stud = _isstud + b'\x75' + bytes([len(_body)]) + _body + bytes.fromhex('f6869000000002') + b'\x68' + u32(0x7E369F) + b'\xc3'
+_skip_len = 1
+_do = b'\x58' + _body + b'\xeb' + bytes([_skip_len])          # pop eax; body; jmp over the skip pop
+_sel = bytes.fromhex('50 8b 86 d0 00 00 00 3d 20 f3 7b 00')       # push eax; mov eax,[esi+0xD0]; cmp eax,0x7BF320
+_t2 = bytes.fromhex('85 c0')                                        # test eax,eax
+_t3 = bytes.fromhex('f7 86 90 00 00 00 00 00 40 00')                # test dword [esi+0x90], 0x400000
+# layout: _sel, je SKIP (near), _t2, jnz DO, _t3, jz SKIP (near), DO..., SKIP: pop eax
+n_after_je = len(_t2) + 2 + len(_t3) + 6 + len(_do)
+n_after_jnz = len(_t3) + 6
+n_after_jz = len(_do)
+stud = _sel + b'\x0f\x84' + struct.pack('<i', n_after_je) + _t2 + b'\x75' + bytes([n_after_jnz]) + _t3 \
+    + b'\x0f\x84' + struct.pack('<i', n_after_jz) + _do + b'\x58' + bytes.fromhex('f6869000000002') + b'\x68' + u32(0x7E369F) + b'\xc3'
 assert len(stud) < 0xF0
 patches.append((0x7E3698, bytes.fromhex('f6869000000002'), 0xA31800, stud, jmp(0x7E3698, 0xA31800) + b'\x90\x90'))
 # 6ce180: skip if called from 7c4350 (handled there); hub counter coins (FUN_006eb4d0) are scaled but not shifted.
@@ -47,12 +58,14 @@ def cmpret(v): return bytes.fromhex('813c24') + u32(v)
 def jcc(op, frm, to): return bytes([0x0f, op]) + struct.pack('<i', to - (frm + 6))
 full = xs_esp(4, KP, DI) + fm_esp(8, KP) + fm_esp(0x10, KH) + fm_esp(0x14, KH) + fm_esp(0x18, KH)
 noshift = fm_esp(4, KP) + fm_esp(8, KP) + fm_esp(0x10, KH) + fm_esp(0x14, KH) + fm_esp(0x18, KH)
+sizeonly = fm_esp(0x10, KH) + fm_esp(0x14, KH) + fm_esp(0x18, KH)
 # callers by return address: HUD function -> scale + shift; hub counter, 100% stud bar (FUN_009455c0) -> scale only;
 # anything else (7c4350 itself, menus, prompts, reticle) untouched.
-RANGES = [(0x9467C0, 0x949000, 'full'), (0x6EB4D0, 0x6EB800, 'ns'), (0x9455C0, 0x945A00, 'ns')]
+RANGES = [(0x9467C0, 0x949000, 'full'), (0x6EB4D0, 0x6EB800, 'ns'), (0x9455C0, 0x945A00, 'ns'), (0x896710, 0x896F00, 'sz')]
 hdr_len = len(RANGES) * 26 + 5
 L = {'ns': c + hdr_len}
-L['full'] = L['ns'] + len(noshift) + 5
+L['sz'] = L['ns'] + len(noshift) + 5
+L['full'] = L['sz'] + len(sizeonly) + 5
 L['skip'] = L['full'] + len(full)
 icon = b''
 for lo, hi, mode in RANGES:
@@ -60,9 +73,9 @@ for lo, hi, mode in RANGES:
     icon += cmpret(lo) + jcc(0x82, p + 7, p + 26) + cmpret(hi) + jcc(0x82, p + 20, L[mode])
 icon += jmp(c + len(icon), L['skip'])
 assert len(icon) == hdr_len
-icon += noshift + jmp(L['ns'] + len(noshift), L['skip']) + full + PRO
+icon += noshift + jmp(L['ns'] + len(noshift), L['skip']) + sizeonly + jmp(L['sz'] + len(sizeonly), L['skip']) + full + PRO
 icon += jmp(c + len(icon), 0x6CE186)
-assert c + len(icon) < 0xA31E40, hex(c + len(icon))
+assert c + len(icon) < 0xA31F00, hex(c + len(icon))   # 0xA31E40.. was the old 7c4350 cave (now 0xA31400)
 patches.append((0x6CE180, PRO, c, icon, jmp(0x6CE180, c) + b'\x90'))
 # 7c4350
 site = 0x7C4350; orig = rd(site, 16)
@@ -77,6 +90,7 @@ if orig[:6] == PRO or orig[:1] == b'\xe9':
         'grid':  fm_esp(0x0c, 0xA318F0) + fm_esp(0x10, KP) + fm_esp(0x18, KH),
         'scale': fm_esp(0x0c, KP) + fm_esp(0x10, KP) + fm_esp(0x18, KH),
         'prompt': fm_esp(0x0c, 0xA31CF8) + fm_esp(0x10, 0xA31CFC),
+        'size': fm_esp(0x18, KH),
         # grid <-> HUD portrait move animation (FUN_00403160, esi = anim: x +0x14->+0x18, y +0x1C->+0x20):
         # map each end (|y| > 0.6 = HUD portrait: full, else grid) and lerp with t from y. asm_anim.s
         'anim': open(os.path.join(HERE, 'asm', 'anim.bin'), 'rb').read(),
@@ -84,7 +98,7 @@ if orig[:6] == PRO or orig[:1] == b'\xe9':
         'blendp': open(os.path.join(HERE, 'asm', 'blend_preview.bin'), 'rb').read(),  # big preview -> HUD (Y0 0.375, start x*Ky)
     }
     CALLERS = [(0x9475CA, 'full'), (0x44FB71, 'full'), (0x9570A3, 'full'), (0x957123, 'full'), (0x923E57, 'full'), (0x923ED3, 'full'), (0x450A0D, 'blend'), (0x7D0EC6, 'grid'), (0x7D11C7, 'grid'), (0x7D123D, 'grid'), (0x403445, 'anim'),
-               (0x44FDD9, 'blendp'), (0x7BF4ED, 'prompt')]
+               (0x44FDD9, 'blendp'), (0x7BF4ED, 'prompt'), (0x896CF9, 'size'), (0x896D84, 'size')]
     # header: per caller cmp + je (near) to its block; then jmp to PRO; blocks each end with jmp PRO
     hdr = len(CALLERS) * 13 + 5
     blocks, pos = {}, c + hdr
@@ -103,6 +117,13 @@ if orig[:6] == PRO or orig[:1] == b'\xe9':
     assert c + len(ch) < 0xA317E0, hex(c + len(ch))
     patches.append((site, PRO, c, ch, jmp(site, c) + b'\x90'))
 else: print('7c4350 prologue differs, not hooked')
+# story mode character wheel: FUN_00897050 (thiscall; [esp+0xC] centre x, +0x10 centre y, +0x14 radius x (already
+# divided by the screen ratio), +0x18 radius y): centre like a HUD portrait (Ky + shift), radius x * Kx, radius y * Ky.
+# Cave 0xA31A00 (free since the 7c4350 dispatcher moved to 0xA31400).
+_w = xs_esp(0x0c, KP, DI) + fm_esp(0x10, KP) + fm_esp(0x14, 0xA318F0) + fm_esp(0x18, KP) + bytes.fromhex('8b44240883ec3c')
+_w += jmp(0xA31A00 + len(_w), 0x897057)
+assert 0xA31A00 + len(_w) <= 0xA31A70
+patches.append((0x897050, bytes.fromhex('8b44240883ec3c'), 0xA31A00, _w, jmp(0x897050, 0xA31A00) + b'\x90\x90'))
 # hub counter coins: text width reads [0xF57640] at 0x6EB641/0x6EB6E3 -> call WSTUB (fld W; fmul FW; ret)
 WSTUB, FW = 0xA31C00, 0xA31CF0
 FWV = r / (16 / 9)
