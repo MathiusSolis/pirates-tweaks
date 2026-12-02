@@ -185,6 +185,7 @@ static float ParseRatio(const char *v)
 }
 
 static int g_res_w, g_res_h;   /* Resolution from the INI, 0 = auto */
+static int g_run_w, g_run_h;   /* resolution the game was started with (pcconfig after ApplyStartupConfig) */
 static char g_ini[MAX_PATH];
 
 static void ReadIni(const char *ini)
@@ -300,7 +301,9 @@ static void ApplyStartupConfig(void)
             fclose(f);
         }
     }
-    Log("Resolution: %dx%d (%s), desktop %dx%d", w ? w : cw, w ? h : ch, g_res_w ? "INI" : "game setting", dw, dh);
+    g_run_w = w ? w : cw;
+    g_run_h = w ? h : ch;
+    Log("Resolution: %dx%d (%s), desktop %dx%d", g_run_w, g_run_h, g_res_w ? "INI" : "game setting", dw, dh);
 }
 
 /* Hook at CAM_APPLY: when the destination is the world camera, OnCamera(source); then the displaced prologue. */
@@ -387,8 +390,11 @@ void __cdecl OnTitleText(const char *t)
         if (strstr(t, "[[circle]]")) g_title_back = 1;
     }
 }
+
 static int g_title_items, g_pause_items;   /* title: main menu visible; pause: pause menu visible */
-static volatile DWORD g_title_tick;   /* last front-end frame (the title flag expires when the game leaves it) */        /* texts drawn in the previous frame: >= 4 on the main menu, 1 on "press a key" */
+/* last front-end frame, last in-game HUD pass, last time the dock's stud counter was drawn */
+static volatile DWORD g_title_tick, g_hud_tick, g_dock_tick;
+volatile int g_dock_seen;   /* the dock's stud counter (FUN_006eb4d0, dock only) was drawn (DockStub) */
 volatile int g_pause_texts;      /* pause-style menu item texts (FUN_005b4420) drawn since the last HUD pass */
 static int g_sel;
 static float g_menu_fov;
@@ -469,13 +475,9 @@ static void MenuAccept(void)
         strcpy(buf, "auto");
     else
         snprintf(buf, sizeof buf, "%dx%d", nw, nh);
-    {   /* a restart is needed only if the resolution in use changes */
-        DEVMODEA cur;
-        int cw = 0, ch = 0, tw = nw, th = nh;
-        memset(&cur, 0, sizeof cur);
-        cur.dmSize = sizeof cur;
-        if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &cur))
-            cw = (int)cur.dmPelsWidth, ch = (int)cur.dmPelsHeight;
+    {   /* a restart is needed only if the resolution changes from the one the game was started with (under Proton
+         * the "desktop" mode is not the game's) */
+        int cw = g_run_w, ch = g_run_h, tw = nw, th = nh;
         if (g_menu_res == 0)
             tw = cw, th = ch;   /* auto keeps the game's current resolution */
         if (tw != cw || th != ch) {
@@ -687,18 +689,19 @@ static void Text(const char *s, float y, int selected, float scale) { TextAt(s, 
 /* line spacing of the game's menu items: 0.1067 at scale 0.6 */
 #define LINE 0.1067f
 
-/* Closed: a key hint "F1  Pirates Tweaks" in the bottom right corner, like the game's button hints, so it never
- * overlaps a menu list (or the notice after Accept). Open: the menu, centred (base = vertical offset). */
-static void MenuDraw(float base)
+/* Closed: a key hint "Pirates Tweaks (F1)" on the row of the game's button hints, mirrored on the left of
+ * "Select (Enter)", so it never overlaps a menu list (the restart notice uses the same place). Open: the menu,
+ * centred (base = vertical offset). */
+static void MenuDraw(float base, float hint_x, float hint_y)
 {
     char line[64];
 
     if (!g_menu_open) {
         /* on the row of the game's button hints ("Elegir (Intro)", y -0.85), right of them */
         if (g_notice && GetTickCount() < g_notice_until)
-            TextAt(g_notice, 0.55f, -0.85f, 1, 0.5f);
+            TextAt(g_notice, hint_x, hint_y, 1, 0.5f);
         else
-            TextAt("F1  Pirates Tweaks", 0.52f, -0.85f, 0, 0.6f);
+            TextAt("Pirates Tweaks (F1)", hint_x, hint_y, 0, 0.6f);
         return;
     }
     Text("Pirates Tweaks", base + 2.8f * LINE, 1, 0.75f);   /* title, set apart from the options */
@@ -720,13 +723,17 @@ void __cdecl OnTitleLayers(void)
 {
     /* called twice per frame, the texts follow the second call: keep the last non-zero count */
     if (g_title_texts) {
-        g_title_items = g_title_cross && !g_title_back;   /* main menu: not "press a key", not a submenu */
+        /* main menu: its 4 options + the select hint; not "press a key", not a submenu ([[circle]] back hint),
+         * not a one-button dialog (autosave notice) or a loading screen */
+        g_title_items = g_title_cross && !g_title_back && g_title_texts >= 4 && g_title_texts <= 6;
         g_title_texts = g_title_cross = g_title_back = 0;
     }
-    g_title_frame = g_title_items;
+    /* in the dock/levels the front-end also draws some HUD texts with a [[cross]] hint: the title menu only counts
+     * when the in-game HUD is not running */
+    g_title_frame = g_title_items && GetTickCount() - g_hud_tick > 500;
     g_title_tick = GetTickCount();
-    if (g_title_frame || g_menu_open)
-        MenuDraw(-0.30f);   /* below the game logo */
+    if (g_title_frame)
+        MenuDraw(-0.30f, -0.24f, -0.80f);   /* menu below the logo; hint mirrored left of "Select (Enter)" */
 }
 
 /* HUD function: runs every frame in game, also while paused. */
@@ -736,15 +743,25 @@ void __cdecl OnHud(void)
      * pause menu drew its items (Resume, Options...) decides and draws, so the menu is drawn once per frame. */
     int n = g_pause_texts;
 
+    g_hud_tick = GetTickCount();
+    if (g_dock_seen) {
+        g_dock_seen = 0;
+        g_dock_tick = g_hud_tick;
+    }
     if (n == 0)
         return;
     g_pause_texts = 0;
     g_pause_items = n >= 3;
     if (g_pause_items || g_menu_open)
-        MenuDraw(0.0f);
+    {
+        int dock = GetTickCount() - g_dock_tick < 500;
+        /* dock: raised (its pause screen shows the 100% bar and panels below the centre); hint left, above the
+         * info icons (bottle column x -0.35) */
+        MenuDraw(dock ? 0.22f : 0.0f, -0.35f, -0.32f);
+    }
 }
 
-extern void TitleStub(void), HudStub(void), MenuItemStub(void), TitleTextStub(void);
+extern void TitleStub(void), HudStub(void), MenuItemStub(void), TitleTextStub(void), DockStub(void);
 __asm__(
     ".intel_syntax noprefix\n"
     ".text\n"
@@ -793,6 +810,14 @@ __asm__(
     "    ret\n"
     "1:  push 0x5AF6B0\n"
     "    ret\n"
+    /* 0x6EB4D0 (dock stud counter): sub esp, 0x34 (3 bytes) + mov eax, [0xE37DD0] (5 bytes) displaced */
+    ".globl _DockStub\n"
+    "_DockStub:\n"
+    "    inc dword ptr [_g_dock_seen]\n"
+    "    sub esp, 0x34\n"
+    "    mov eax, dword ptr ds:0xE37DD0\n"
+    "    push 0x6EB4D8\n"
+    "    ret\n"
     ".att_syntax\n");
 
 static void HookJmp(unsigned int site, const unsigned char *orig, size_t len, void *to, const char *what)
@@ -823,6 +848,10 @@ static void MenuInstall(void)
     HookJmp(TITLE_LAYERS, o_title, sizeof o_title, (void *)TitleStub, "title screen draw");
     HookJmp(HUD_FUNC, o_hud, sizeof o_hud, (void *)HudStub, "HUD draw");
     HookJmp(MENU_ITEM_TEXT, o_item, sizeof o_item, (void *)MenuItemStub, "menu item draw");
+    {
+        static const unsigned char o_dock[8] = {0x83, 0xEC, 0x34, 0xA1, 0xD0, 0x7D, 0xE3, 0x00};
+        HookJmp(0x6EB4D0, o_dock, sizeof o_dock, (void *)DockStub, "dock counter");
+    }
     {   /* title screen texts: redirect the call at 0x5B0CCF */
         static const unsigned char o_call[5] = {0xE8, 0xDC, 0xE9, 0xFF, 0xFF};
         unsigned char code[5] = {0xE8, 0, 0, 0, 0};
