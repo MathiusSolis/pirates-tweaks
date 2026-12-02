@@ -8,7 +8,7 @@ VERSION = 1.0
 all: PiratesTweaks.asi
 
 PiratesTweaks.asi: src/piratestweaks.c src/caves.h
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ src/piratestweaks.c -lm
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ src/piratestweaks.c -lm -ldinput8 -ldxguid
 
 dist: PiratesTweaks.asi
 	@mkdir -p dist
