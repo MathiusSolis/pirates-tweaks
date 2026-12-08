@@ -430,7 +430,7 @@ void __cdecl OnTitleText(const char *t)
 {
     g_title_texts++;
     if (t && !IsBadReadPtr(t, 1)) {
-        if (strstr(t, "[[cross]]")) g_title_cross = 1;
+        if (strstr(t, "[[cross]]") || strstr(t, "[[padleft]]")) g_title_cross = 1;   /* select / adjust hint */
         if (strstr(t, "[[circle]]")) g_title_back = 1;
     }
 }
@@ -764,10 +764,11 @@ void __cdecl OnTitleLayers(void)
 {
     /* called twice per frame, the texts follow the second call: keep the last non-zero count */
     if (g_title_texts) {
-        /* any front-end menu or dialog shows the select hint [[cross]]; the "press a key" screen does not.
-         * Not on the Load game / New game screens (or their dialogs, drawn over them): their save-slot list makes
-         * them draw 12+ texts, the other menus (main, options, quit) 10 at most. */
-        g_title_items = g_title_cross && g_title_texts < 12;
+        /* Allowed: the title-screen menus, which show a select [[cross]] or adjust [[padleft]] hint (the "press a
+         * key" screen does not). Not on Load game / New game and their dialogs (their save-slot list makes them draw
+         * 12+ texts) nor in short dialogs such as "Quit to desktop?" (a back hint [[circle]] with 6 texts or fewer;
+         * the main menu has 5 texts and no back hint, Options 9 or more). */
+        g_title_items = g_title_cross && g_title_texts < 12 && !(g_title_back && g_title_texts <= 6);
         g_title_texts = g_title_cross = g_title_back = 0;
     }
     /* in the dock/levels the front-end also draws some HUD texts with a [[cross]] hint: the title menu only counts
