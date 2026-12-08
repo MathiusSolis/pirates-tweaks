@@ -192,7 +192,7 @@ The game's own aspect option must be "screen": with "16:9" the camera uses the 1
 
 ### 5.1 Area preloads slow the game down (fixed)
 
-Found at the dock beach with `tools/research/stutter/record2.sh` (perf + non-intrusive PE stacks, from the StutterFix
+Found at the dock beach with `tools/research/stutter/record2.sh` (perf + non-intrusive PE stacks, from the complete-tweaks
 work): two loader threads spike every 1-2 s while the player walks, and the main thread keeps running.
 - The level streams its neighbour areas: `FUN_007cadd0` (every frame) asks `FUN_007c8520` for the nearest exit
   (`FUN_00732620` builds the exit list, distance at entry `+4`, exit index `+0x14`) and preloads that exit's area on a
@@ -205,7 +205,7 @@ work): two loader threads spike every 1-2 s while the player walks, and the main
 - **Fix**: `0x477904` `je` -> `jmp` (`74 31` -> `eb 31`): the loader no longer changes the target. Checked at 120 fps
   by the user: the three dock spots (left, central beach, right), the level that stuttered in some areas, and the
   loading transitions (entering a level, returning to the dock with the character icons animation) are now smooth.
-- A distance hysteresis like StutterFix's (`stutter/hyst_live.py`, `asm/asm_hyst.s`, hook `0x7328A4`) keeps the
+- A distance hysteresis like complete-tweaks' (`stutter/hyst_live.py`, `asm/asm_hyst.s`, hook `0x7328A4`) keeps the
   buffered exit while standing still, but does not help when walking and is not needed with the limiter fix. Note:
   `0x7328AE` is a jump target inside that loop; a first hook covering it crashed the game.
 
