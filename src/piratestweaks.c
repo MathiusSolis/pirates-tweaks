@@ -74,6 +74,7 @@
 
 static FILE *g_log;
 static double g_fov_mul = 1.0;
+static int g_fix_stutter = 1;   /* FixStutter: frame limiter fix (0x477904 je -> jmp) */
 static int g_ws_state = -1;   /* last state logged: 0 nothing to fix, 1 on, 2 not supported */
 static float g_ratio_override; /* AspectRatio from the INI (0 = auto) */
 static float g_last_aspect, g_last_fov;
@@ -242,6 +243,8 @@ static void ReadIni(const char *ini)
         Log("AspectRatio = %s is outside 16:9..32:9, using auto", buf);
         g_ratio_override = 0;
     }
+    GetPrivateProfileStringA("PiratesTweaks", "FixStutter", "on", buf, sizeof buf, ini);
+    g_fix_stutter = !(buf[0] == '0' || !_strnicmp(buf, "off", 3) || !_strnicmp(buf, "no", 2) || !_strnicmp(buf, "false", 5));
     GetPrivateProfileStringA("PiratesTweaks", "MenuKey", "F1", buf, sizeof buf, ini);
     g_menu_key = ParseKey(buf);
     if (!g_menu_key) {
@@ -409,7 +412,7 @@ static void SetAspectOverride(float ratio)
  *   title layers are not drawn.
  * - Input: DirectInput. The keyboard device's GetDeviceState/GetDeviceData (shared vtable) are hooked: the mod reads
  *   the keys there and, while the menu is open, the game gets "no key pressed".
- * - Accept: FOV and aspect ratio apply at once, everything is saved to the INI; a new resolution applies at the next
+ * - Accept: FOV, aspect ratio and the stutter fix apply at once, everything is saved to the INI; a new resolution applies at the next
  *   start (notice shown).
  * ------------------------------------------------------------------------------------------------------------- */
 #define MENU_DEPTH     0x00DFF1C8u
@@ -442,7 +445,7 @@ volatile int g_dock_seen;   /* the dock's stud counter (FUN_006eb4d0, dock only)
 volatile int g_pause_texts;      /* pause-style menu item texts (FUN_005b4420) drawn since the last HUD pass */
 static int g_sel;
 static float g_menu_fov;
-static int g_menu_aspect, g_menu_res;
+static int g_menu_aspect, g_menu_res, g_menu_stutter;
 static DWORD g_notice_until;
 static const char *g_notice;
 
@@ -451,6 +454,14 @@ static const float k_aspect_val[] = {0, 16.0f / 9.0f, 64.0f / 27.0f, 32.0f / 9.0
 static int g_res_list[16][2], g_res_count;   /* [0] = auto */
 
 static void HookWindowProc(void);
+
+/* Stutter fix: the frame limiter keeps its target while an area is preloaded (0x477904: je -> jmp). */
+static void ApplyStutterFix(void)
+{
+    unsigned char b = g_fix_stutter ? 0xEB : 0x74;
+    if (*(volatile unsigned char *)0x477904 == 0x74 || *(volatile unsigned char *)0x477904 == 0xEB)
+        Write(0x477904, &b, 1);
+}
 
 static void BuildResolutionList(void)
 {
@@ -493,6 +504,7 @@ static void MenuOpen(void)
         if (g_ratio_override && fabsf(g_ratio_override - k_aspect_val[i]) < 0.01f)
             g_menu_aspect = i;
     g_menu_res = 0;
+    g_menu_stutter = g_fix_stutter;
     for (i = 1; i < g_res_count; i++)
         if (g_res_list[i][0] == g_res_w && g_res_list[i][1] == g_res_h)
             g_menu_res = i;
@@ -529,6 +541,10 @@ static void MenuAccept(void)
             g_notice_until = GetTickCount() + 8000;
         }
     }
+    g_fix_stutter = g_menu_stutter;
+    ApplyStutterFix();
+    WritePrivateProfileStringA("PiratesTweaks", "FixStutter", g_fix_stutter ? "on" : "off", g_ini);
+
     g_res_w = nw;
     g_res_h = nh;
     WritePrivateProfileStringA("PiratesTweaks", "Resolution", buf, g_ini);
@@ -553,9 +569,9 @@ static void MenuKeys(const unsigned char *k)
         if (PRESSED(DIK_ESCAPE) || PRESSED(g_menu_key))
             g_menu_open = 0;
         else if (PRESSED(DIK_UP))
-            g_sel = (g_sel + 4) % 5;
+            g_sel = (g_sel + 5) % 6;
         else if (PRESSED(DIK_DOWN))
-            g_sel = (g_sel + 1) % 5;
+            g_sel = (g_sel + 1) % 6;
         else if (dir && g_sel == 0) {
             g_menu_fov += 0.05f * dir;
             if (g_menu_fov < 1.0f) g_menu_fov = 1.0f;
@@ -564,10 +580,12 @@ static void MenuKeys(const unsigned char *k)
             g_menu_aspect = (g_menu_aspect + 4 + dir) % 4;
         else if (dir && g_sel == 2)
             g_menu_res = (g_menu_res + g_res_count + dir) % g_res_count;
+        else if (dir && g_sel == 3)
+            g_menu_stutter = !g_menu_stutter;
         else if (PRESSED(DIK_RETURN) || PRESSED(DIK_NUMPADENTER)) {
-            if (g_sel == 3)
+            if (g_sel == 4)
                 MenuAccept();
-            else if (g_sel == 4)
+            else if (g_sel == 5)
                 g_menu_open = 0;
         }
     }
@@ -745,18 +763,19 @@ static void MenuDraw(float base, float notice_x, float notice_y)
             TextAt(g_notice, notice_x, notice_y, 1, 0.5f);
         return;
     }
-    Text("Pirates Tweaks", base + 2.8f * LINE, 1, 0.75f);   /* title, set apart from the options */
+    Text("Pirates Tweaks", base + 3.4f * LINE, 1, 0.75f);   /* title, set apart from the options */
     snprintf(line, sizeof line, "FOV   < %.2f >", g_menu_fov);
-    Text(line, base + 1.2f * LINE, g_sel == 0, 0.6f);
+    Text(line, base + 1.8f * LINE, g_sel == 0, 0.6f);
     snprintf(line, sizeof line, "Aspect ratio   < %s >", k_aspects[g_menu_aspect]);
-    Text(line, base, g_sel == 1, 0.6f);
+    Text(line, base + 0.6f * LINE, g_sel == 1, 0.6f);
     if (g_menu_res == 0)
         snprintf(line, sizeof line, "Resolution   < auto >");
     else
         snprintf(line, sizeof line, "Resolution   < %dx%d >", g_res_list[g_menu_res][0], g_res_list[g_menu_res][1]);
-    Text(line, base - 1.2f * LINE, g_sel == 2, 0.6f);
-    Text("Accept", base - 2.8f * LINE, g_sel == 3, 0.6f);   /* actions, a gap below the options */
-    Text("Cancel", base - 4.0f * LINE, g_sel == 4, 0.6f);
+    Text(line, base - 0.6f * LINE, g_sel == 2, 0.6f);
+    Text(g_menu_stutter ? "Stutter fix   < on >" : "Stutter fix   < off >", base - 1.8f * LINE, g_sel == 3, 0.6f);
+    Text("Accept", base - 3.4f * LINE, g_sel == 4, 0.6f);   /* actions, a gap below the options */
+    Text("Cancel", base - 4.6f * LINE, g_sel == 5, 0.6f);
 }
 
 /* Title screen: FUN_005afa00 (thiscall, 1 arg) draws the front-end layers; it runs every frame on the title screen. */
@@ -984,6 +1003,9 @@ static DWORD WINAPI Install(LPVOID unused)
         if (memcmp((void *)CAM_APPLY, orig, sizeof orig) || !Write(CAM_APPLY, jmp, sizeof jmp))
             Log("Camera hook not installed: factors are only set once");
     }
+    ApplyStutterFix();
+    if (!g_fix_stutter)
+        Log("Stutter fix off (FixStutter = off)");
     MenuInstall();
     Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
