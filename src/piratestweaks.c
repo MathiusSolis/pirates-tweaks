@@ -80,6 +80,7 @@ static float g_ratio_override; /* AspectRatio from the INI (0 = auto) */
 static float g_last_aspect, g_last_fov;
 
 static void UpdateFactors(float aspect, float fov);
+static void SyncResolutionToIni(void);
 
 /* Called by CamStub whenever the game applies a camera to the world camera (0xE06EE0): recompute only on change. */
 void __cdecl OnCamera(const float *src)
@@ -91,6 +92,7 @@ void __cdecl OnCamera(const float *src)
     g_last_fov = fov;
     g_last_aspect = aspect;
     UpdateFactors(aspect, fov);
+    SyncResolutionToIni();
 }
 
 static void Log(const char *fmt, ...)
@@ -455,6 +457,84 @@ static int g_res_list[16][2], g_res_count;   /* [0] = auto */
 
 static void HookWindowProc(void);
 
+/* ---------------------------------------------------------------------------------------------------------------
+ * Resolution at run time. The display object (0xF45F10) holds the mode list the system offers ([0xF4652C], count
+ * [0xF46528], 16-byte entries {width, height, refresh, format}), the mode in use ([0xF46530]) and the video menu's
+ * selection ([0xF46574]). The video menu applies a resolution with FUN_00535a10(display) (fastcall), which takes the
+ * selected mode, sets the size and resets the device: the Tweaks menu does the same.
+ * ------------------------------------------------------------------------------------------------------------- */
+#define DISPLAY        0x00F45F10u
+#define MODE_LIST      0x00F4652Cu
+#define MODE_COUNT     0x00F46528u
+#define MODE_IN_USE    0x00F46530u
+#define MODE_SELECTED  0x00F46574u
+#define APPLY_MODE     0x00535A10u
+
+static int GameMode(int i, int *w, int *h, int *hz)
+{
+    const int *e;
+    int n = *(volatile int *)MODE_COUNT;
+    if (i < 0 || i >= n || n > 512 || !*(volatile unsigned *)MODE_LIST)
+        return 0;
+    e = (const int *)(*(volatile unsigned *)MODE_LIST + (unsigned)i * 16);
+    *w = e[0], *h = e[1], *hz = e[2];
+    return 1;
+}
+
+/* the resolution the game is using now (0 if unknown) */
+static void GameResolution(int *w, int *h)
+{
+    int hz;
+    if (!GameMode(*(volatile int *)MODE_IN_USE, w, h, &hz))
+        *w = *h = 0;
+}
+
+/* The game's video menu changed the resolution (seen when the camera changes): the INI follows, so a restart does
+ * not bring the old one back. A wide mode is written as WxH, any other as auto. Our own changes are skipped. */
+static int g_seen_w, g_seen_h;
+static int ResolutionIsWide(int w, int h) { return h > 0 && (double)w / h > 16.0 / 9.0 + 0.01; }
+
+static void SyncResolutionToIni(void)
+{
+    char buf[32];
+    int w, h;
+
+    GameResolution(&w, &h);
+    if (!w || (w == g_seen_w && h == g_seen_h))
+        return;
+    if (g_seen_w && (w != g_res_w || h != g_res_h) && g_ini[0]) {
+        if (ResolutionIsWide(w, h)) {
+            snprintf(buf, sizeof buf, "%dx%d", w, h);
+            g_res_w = w, g_res_h = h;
+        } else {
+            strcpy(buf, "auto");
+            g_res_w = g_res_h = 0;
+        }
+        WritePrivateProfileStringA("PiratesTweaks", "Resolution", buf, g_ini);
+        Log("Resolution changed in the game's menu: %dx%d (INI Resolution = %s)", w, h, buf);
+    }
+    g_seen_w = w, g_seen_h = h;
+}
+
+/* switch to w x h now if the system offers it (same refresh rate as now if possible); 1 if applied */
+static int ApplyResolutionNow(int w, int h)
+{
+    int i, n = *(volatile int *)MODE_COUNT, cw, ch, chz, mw, mh, mhz, best = -1;
+
+    if (!GameMode(*(volatile int *)MODE_IN_USE, &cw, &ch, &chz))
+        return 0;
+    for (i = 0; i < n && GameMode(i, &mw, &mh, &mhz); i++)
+        if (mw == w && mh == h && (best < 0 || mhz == chz))
+            best = i;
+    if (best < 0)
+        return 0;
+    *(volatile int *)MODE_SELECTED = best;
+    ((void (__fastcall *)(void *))APPLY_MODE)((void *)DISPLAY);
+    g_seen_w = w, g_seen_h = h;
+    Log("Resolution applied now: %dx%d", w, h);
+    return 1;
+}
+
 /* Stutter fix: the frame limiter keeps its target while an area is preloaded (0x477904: je -> jmp). */
 static void ApplyStutterFix(void)
 {
@@ -508,6 +588,15 @@ static void MenuOpen(void)
     for (i = 1; i < g_res_count; i++)
         if (g_res_list[i][0] == g_res_w && g_res_list[i][1] == g_res_h)
             g_menu_res = i;
+    {   /* the video menu may have changed it: show the resolution actually in use */
+        int gw, gh, found = 0;
+        GameResolution(&gw, &gh);
+        for (i = 1; i < g_res_count; i++)
+            if (g_res_list[i][0] == gw && g_res_list[i][1] == gh)
+                g_menu_res = i, found = 1;
+        if (gw && !found)
+            g_menu_res = 0;   /* a mode outside our wide list is in use: shown as "auto (WxH)" */
+    }
     g_sel = 0;
     HookWindowProc();
     g_menu_open = 1;
@@ -533,10 +622,10 @@ static void MenuAccept(void)
         snprintf(buf, sizeof buf, "%dx%d", nw, nh);
     {   /* a restart is needed only if the resolution changes from the one the game was started with (under Proton
          * the "desktop" mode is not the game's) */
-        int cw = g_run_w, ch = g_run_h, tw = nw, th = nh;
-        if (g_menu_res == 0)
-            tw = cw, th = ch;   /* auto keeps the game's current resolution */
-        if (tw != cw || th != ch) {
+        int cw, ch, tw = nw, th = nh;
+        GameResolution(&cw, &ch);   /* in use now (the video menu may have changed it since start-up) */
+        if (!cw) cw = g_run_w, ch = g_run_h;
+        if (g_menu_res && (tw != cw || th != ch) && !ApplyResolutionNow(tw, th)) {
             g_notice = "Restart the game to apply the new resolution";
             g_notice_until = GetTickCount() + 8000;
         }
@@ -741,6 +830,11 @@ static void InstallInputHook(void)
     IDirectInput8_Release(di);
 }
 
+static void TextRGB(const char *s, float x, float y, float scale, int r, int g, int b)
+{
+    ((text_fn)GAME_TEXT)(s, x, y, 1.0f, scale, scale, scale, 0, r, g, b, 1.25f, 1, 0, 0, 0x80, 0);
+}
+
 static void TextAt(const char *s, float x, float y, int selected, float scale)
 {
     ((text_fn)GAME_TEXT)(s, x, y, 1.0f, scale, scale, scale, 0, selected ? 0xFF : 0x1F, selected ? 0xFF : 0xBE,
@@ -760,7 +854,7 @@ static void MenuDraw(float base, float notice_x, float notice_y)
 
     if (!g_menu_open) {
         if (g_notice && GetTickCount() < g_notice_until)
-            TextAt(g_notice, notice_x, notice_y, 1, 0.5f);
+            TextRGB(g_notice, notice_x, notice_y, 0.5f, 0xFF, 0x40, 0x40);   /* restart notice: red */
         return;
     }
     Text("Pirates Tweaks", base + 3.4f * LINE, 1, 0.75f);   /* title, set apart from the options */
@@ -768,8 +862,14 @@ static void MenuDraw(float base, float notice_x, float notice_y)
     Text(line, base + 1.8f * LINE, g_sel == 0, 0.6f);
     snprintf(line, sizeof line, "Aspect ratio   < %s >", k_aspects[g_menu_aspect]);
     Text(line, base + 0.6f * LINE, g_sel == 1, 0.6f);
-    if (g_menu_res == 0)
-        snprintf(line, sizeof line, "Resolution   < auto >");
+    if (g_menu_res == 0) {
+        int gw, gh;
+        GameResolution(&gw, &gh);
+        if (gw)
+            snprintf(line, sizeof line, "Resolution   < auto (%dx%d) >", gw, gh);
+        else
+            snprintf(line, sizeof line, "Resolution   < auto >");
+    }
     else
         snprintf(line, sizeof line, "Resolution   < %dx%d >", g_res_list[g_menu_res][0], g_res_list[g_menu_res][1]);
     Text(line, base - 0.6f * LINE, g_sel == 2, 0.6f);
