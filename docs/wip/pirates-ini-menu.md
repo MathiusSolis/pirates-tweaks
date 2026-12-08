@@ -87,3 +87,6 @@ Progress
 - A crash in a level on 2026-12-05 could not be explained (Steam logs have no detail, mod log normal); not
   reproduced with the new build. Use PROTON_LOG=1 if it happens again (~/steam-311770.log, look for "Unhandled
   exception" and the faulting address/module). Possibly the Bluetooth controller.
+- 2026-12-08: menu opens in Options (adjust hint [[padleft]] accepted), blocked in the quit dialog (back hint with
+  <= 6 texts). Stutter fix toggle: FixStutter = on/off in the INI and "Stutter fix" in the menu (0x477904 je/jmp),
+  applies on Accept. User tested all: OK. Known issues added to README (dock minikit text, gold brick counter).
