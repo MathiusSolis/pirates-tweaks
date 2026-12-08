@@ -30,7 +30,7 @@
 
 #include "caves.h"
 
-#define VERSION "1.0"
+#define VERSION "1.1"
 
 /* Game data */
 #define CAM_FOV        0x00E06F20u  /* world camera vertical field of view (radians), live */

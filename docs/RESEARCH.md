@@ -221,7 +221,33 @@ work): two loader threads spike every 1-2 s while the player walks, and the main
   changes and cutscene cameras need nothing else. The ratio is the camera's own: with the game's aspect option set to
   16:9 the game draws 16:9 and the mod corrects nothing. Outside 16:9..32:9 the factors are neutral (logged).
 
-## 7. Tools
+## 7. Settings and in-game menu (1.1)
+
+- **Resolution at start-up**: the game reads `ScreenWidth`/`ScreenHeight` from
+  `%APPDATA%\DisneyInteractiveStudios\LEGOPirates\pcconfig.txt` after the DLL is loaded. The mod rewrites them when
+  `Resolution` fits the desktop and `EnumDisplaySettings` offers it; with `auto` only when the game's own value no
+  longer fits or is not offered. Under Proton the "desktop" is the current mode, and full-screen modes come from
+  Proton's list: `PiratesTweaks-launch.sh` reads `Resolution` and sets `WINE_FULLSCREEN_FSR_CUSTOM_MODE` (one mode).
+  Without it, an unlisted mode makes the game fall back to the nearest one (tested: 2560x720 -> 2560x1080).
+- **Aspect ratio**: the ratio getter `0x416980` (thiscall) is replaced by `fld dword [ratio]; ret` when forced.
+- **Factors follow the camera**: instead of a polling thread, a hook at `FUN_00493be0` (copies a camera; the world
+  camera's destination is `0xE06EE0`) recomputes them when its fov or aspect changes.
+- **Runtime resolution**: display object `0xF45F10`: mode list `[0xF4652C]` (count `[0xF46528]`, 16-byte entries
+  width, height, refresh, format), mode in use `[0xF46530]`, video menu selection `[0xF46574]`. The video menu applies
+  with `FUN_00535a10(display)` (fastcall): it takes the selection, sets the size and resets the device. The Tweaks menu
+  sets the selection and calls it; a change made in the video menu is seen at the next camera change and written to
+  the INI.
+- **Menu**: drawn with the game's text function `FUN_005af6b0`; title screen via a hook on `FUN_005afa00` (front-end
+  layers; the menu texts come from the call at `0x5B0CCF`), in game via the HUD function `FUN_009467c0` (once per frame:
+  the HUD runs once per player view). Where it may open: front-end frames with a select `[[cross]]` or adjust
+  `[[padleft]]` hint (not "press a key"), fewer than 12 texts (Load/New game draw their save slots) and not a short
+  dialog with a back hint `[[circle]]` (quit); or in game. Input: DirectInput keyboard `GetDeviceState`/
+  `GetDeviceData` (shared vtable, read from a device the mod creates) and the window procedure (WM_KEYDOWN/WM_CHAR),
+  hidden from the game while the menu is open and for keys still held when it closes. The pause menu's own items
+  (`FUN_005b4420`) and the front-end texts are skipped while it is open.
+- **Stutter fix toggle**: the byte at `0x477904` (`74` original, `EB` fixed).
+
+## 8. Tools
 
 | File | Purpose |
 |---|---|
