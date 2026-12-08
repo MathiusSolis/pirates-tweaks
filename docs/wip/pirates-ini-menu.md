@@ -73,3 +73,17 @@ Progress
   restart does not undo it. Non-ultrawide current mode: Tweaks shows it as "<WxH (game)>", lists only ultrawide.
 - Mode data: [0xF4652C] mode list (w, h, ...), [0xF46530] mode in use, [0xF46574] native menu selection,
   FUN_004f2e00 returns the current size, FUN_004edc30 creates the back buffer from the mode in use.
+- DECISION (user, 2026-12-08): no permanent hint at all. MenuKey in the INI (default F1). The menu opens in three
+  places: title main menu (not "press a key", not submenus), pause, and in game without pause (changes apply at
+  once). Same strategy for the other games' tweaks mods. Implemented on wip/ini-menu (not tested: games drive not
+  connected). In game the menu is drawn in the first HUD pass of each frame (QPC < 2 ms = same frame); dock +0.22.
+- User (2026-12-08): the key opens the menu in ANY title-screen menu (main, load, options, dialogs), not the "press
+  a key" screen; Accept/Cancel return to the native menu where it was. Front-end check: [[cross]] seen in the frame.
+- User (2026-12-08): menu key blocked on Load game / New game and their dialogs (front-end frames with 12+ texts:
+  save-slot list); allowed in the other title menus, in game and in pause. Built, installed for test after this.
+- HUD issues still open (README "Known issues", to fix later): (1) end-of-chapter stud/coin results screen drawn
+  unpatched (broken); (2) Jack's compass treasure finder off-centre, leaves the HUD; (3) "find characters/objects"
+  icons at the top stacked vertically, off screen.
+- A crash in a level on 2026-12-05 could not be explained (Steam logs have no detail, mod log normal); not
+  reproduced with the new build. Use PROTON_LOG=1 if it happens again (~/steam-311770.log, look for "Unhandled
+  exception" and the faulting address/module). Possibly the Bluetooth controller.

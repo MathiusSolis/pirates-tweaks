@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <ctype.h>
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 
@@ -187,6 +188,43 @@ static float ParseRatio(const char *v)
 static int g_res_w, g_res_h;   /* Resolution from the INI, 0 = auto */
 static int g_run_w, g_run_h;   /* resolution the game was started with (pcconfig after ApplyStartupConfig) */
 static char g_ini[MAX_PATH];
+static int g_menu_key = DIK_F1;   /* MenuKey from the INI (DirectInput scan code) */
+
+/* "F1".."F12", "A".."Z", "0".."9", Insert, Delete, Home, End, PageUp, PageDown, Tab, Backspace, or a hex scan code
+ * such as 0x3B. Unknown: 0. */
+static int ParseKey(const char *v)
+{
+    static const struct { const char *name; int dik; } named[] = {
+        {"insert", DIK_INSERT}, {"delete", DIK_DELETE}, {"home", DIK_HOME}, {"end", DIK_END},
+        {"pageup", DIK_PRIOR}, {"pagedown", DIK_NEXT}, {"tab", DIK_TAB}, {"backspace", DIK_BACK},
+        {"pause", DIK_PAUSE}, {"scrolllock", DIK_SCROLL}};
+    static const int fkeys[12] = {DIK_F1, DIK_F2, DIK_F3, DIK_F4, DIK_F5, DIK_F6, DIK_F7, DIK_F8, DIK_F9, DIK_F10,
+                                  DIK_F11, DIK_F12};
+    static const char row1[] = "qwertyuiop", row2[] = "asdfghjkl", row3[] = "zxcvbnm";
+    char k[32];
+    size_t i;
+    int n;
+
+    for (i = 0; v[i] && v[i] != ' ' && v[i] != ';' && i < sizeof k - 1; i++)
+        k[i] = (char)tolower((unsigned char)v[i]);
+    k[i] = 0;
+    if ((k[0] == 'f') && sscanf(k + 1, "%d", &n) == 1 && n >= 1 && n <= 12 && k[1])
+        return fkeys[n - 1];
+    if (!strncmp(k, "0x", 2) && sscanf(k + 2, "%x", (unsigned *)&n) == 1 && n > 0 && n < 256)
+        return n;
+    for (i = 0; i < sizeof named / sizeof named[0]; i++)
+        if (!strcmp(k, named[i].name))
+            return named[i].dik;
+    if (k[0] && !k[1]) {
+        const char *p;
+        if (k[0] >= '1' && k[0] <= '9') return DIK_1 + (k[0] - '1');
+        if (k[0] == '0') return DIK_0;
+        if ((p = strchr(row1, k[0]))) return DIK_Q + (int)(p - row1);
+        if ((p = strchr(row2, k[0]))) return DIK_A + (int)(p - row2);
+        if ((p = strchr(row3, k[0]))) return DIK_Z + (int)(p - row3);
+    }
+    return 0;
+}
 
 static void ReadIni(const char *ini)
 {
@@ -203,6 +241,12 @@ static void ReadIni(const char *ini)
     if (g_ratio_override && (g_ratio_override < 16.0 / 9.0 - 0.01 || g_ratio_override > 32.0 / 9.0 + 0.01)) {
         Log("AspectRatio = %s is outside 16:9..32:9, using auto", buf);
         g_ratio_override = 0;
+    }
+    GetPrivateProfileStringA("PiratesTweaks", "MenuKey", "F1", buf, sizeof buf, ini);
+    g_menu_key = ParseKey(buf);
+    if (!g_menu_key) {
+        Log("MenuKey = %s not recognised, using F1", buf);
+        g_menu_key = DIK_F1;
     }
     GetPrivateProfileStringA("PiratesTweaks", "Resolution", "auto", buf, sizeof buf, ini);
     if (sscanf(buf, "%dx%d", &g_res_w, &g_res_h) != 2 && sscanf(buf, "%dX%d", &g_res_w, &g_res_h) != 2)
@@ -357,9 +401,9 @@ static void SetAspectOverride(float ratio)
 
 /* ---------------------------------------------------------------------------------------------------------------
  * MENU "Pirates Tweaks"
- * - Where: on the title screen (front-end layer draw FUN_005afa00) and whenever a game menu is open, e.g. pause
- *   (detected by its item texts, FUN_005b4420, drawn since the previous HUD pass FUN_009467c0). A line
- *   "Pirates Tweaks (F1)" is shown; F1 opens the menu.
+ * - Opened with MenuKey (INI, default F1) in the title-screen menus (front-end layer draw FUN_005afa00; not the
+ *   "press a key" screen, not Load game / New game and their dialogs: the game's menu behind breaks) and in game, paused or not (HUD function FUN_009467c0). Nothing is shown while it is
+ *   closed; Accept/Cancel return to the game's menu where it was.
  * - Drawing: the game's own text function FUN_005af6b0 with the arguments the pause menu uses (font scale 0.6,
  *   light blue items, white selection). While the menu is open, the game's menu items (FUN_005b4420) and the
  *   title layers are not drawn.
@@ -391,7 +435,7 @@ void __cdecl OnTitleText(const char *t)
     }
 }
 
-static int g_title_items, g_pause_items;   /* title: main menu visible; pause: pause menu visible */
+static int g_title_items;   /* title: main menu visible */
 /* last front-end frame, last in-game HUD pass, last time the dock's stud counter was drawn */
 static volatile DWORD g_title_tick, g_hud_tick, g_dock_tick;
 volatile int g_dock_seen;   /* the dock's stud counter (FUN_006eb4d0, dock only) was drawn (DockStub) */
@@ -498,14 +542,15 @@ static unsigned char g_keys_prev[256];
 static void MenuKeys(const unsigned char *k)
 {
 #define PRESSED(c) ((k[c] & 0x80) && !(g_keys_prev[c] & 0x80))
-    int allowed = (g_title_frame && GetTickCount() - g_title_tick < 250) || g_pause_items;
+    /* any title-screen menu (not "press a key"), or in game: paused or not */
+    int allowed = (g_title_frame && GetTickCount() - g_title_tick < 250) || GetTickCount() - g_hud_tick < 250;
 
     if (!g_menu_open) {
-        if (allowed && PRESSED(DIK_F1))
+        if (allowed && PRESSED(g_menu_key))
             MenuOpen();
     } else {
         int dir = PRESSED(DIK_RIGHT) ? 1 : PRESSED(DIK_LEFT) ? -1 : 0;
-        if (PRESSED(DIK_ESCAPE) || PRESSED(DIK_F1))
+        if (PRESSED(DIK_ESCAPE) || PRESSED(g_menu_key))
             g_menu_open = 0;
         else if (PRESSED(DIK_UP))
             g_sel = (g_sel + 4) % 5;
@@ -689,19 +734,15 @@ static void Text(const char *s, float y, int selected, float scale) { TextAt(s, 
 /* line spacing of the game's menu items: 0.1067 at scale 0.6 */
 #define LINE 0.1067f
 
-/* Closed: a key hint "Pirates Tweaks (F1)" on the row of the game's button hints, mirrored on the left of
- * "Select (Enter)", so it never overlaps a menu list (the restart notice uses the same place). Open: the menu,
- * centred (base = vertical offset). */
-static void MenuDraw(float base, float hint_x, float hint_y)
+/* Closed: nothing, except the restart notice for a few seconds after Accept. Open: the menu, centred (base =
+ * vertical offset). */
+static void MenuDraw(float base, float notice_x, float notice_y)
 {
     char line[64];
 
     if (!g_menu_open) {
-        /* on the row of the game's button hints ("Elegir (Intro)", y -0.85), right of them */
         if (g_notice && GetTickCount() < g_notice_until)
-            TextAt(g_notice, hint_x, hint_y, 1, 0.5f);
-        else
-            TextAt("Pirates Tweaks (F1)", hint_x, hint_y, 0, 0.6f);
+            TextAt(g_notice, notice_x, notice_y, 1, 0.5f);
         return;
     }
     Text("Pirates Tweaks", base + 2.8f * LINE, 1, 0.75f);   /* title, set apart from the options */
@@ -723,9 +764,10 @@ void __cdecl OnTitleLayers(void)
 {
     /* called twice per frame, the texts follow the second call: keep the last non-zero count */
     if (g_title_texts) {
-        /* main menu: its 4 options + the select hint; not "press a key", not a submenu ([[circle]] back hint),
-         * not a one-button dialog (autosave notice) or a loading screen */
-        g_title_items = g_title_cross && !g_title_back && g_title_texts >= 4 && g_title_texts <= 6;
+        /* any front-end menu or dialog shows the select hint [[cross]]; the "press a key" screen does not.
+         * Not on the Load game / New game screens (or their dialogs, drawn over them): their save-slot list makes
+         * them draw 12+ texts, the other menus (main, options, quit) 10 at most. */
+        g_title_items = g_title_cross && g_title_texts < 12;
         g_title_texts = g_title_cross = g_title_back = 0;
     }
     /* in the dock/levels the front-end also draws some HUD texts with a [[cross]] hint: the title menu only counts
@@ -733,32 +775,33 @@ void __cdecl OnTitleLayers(void)
     g_title_frame = g_title_items && GetTickCount() - g_hud_tick > 500;
     g_title_tick = GetTickCount();
     if (g_title_frame)
-        MenuDraw(-0.30f, -0.24f, -0.80f);   /* menu below the logo; hint mirrored left of "Select (Enter)" */
+        MenuDraw(-0.30f, -0.24f, -0.80f);   /* menu below the logo; restart notice on the button-hint row */
 }
 
-/* HUD function: runs every frame in game, also while paused. */
+/* HUD function: runs every frame in game, also while paused, once per player view (twice per frame in the dock):
+ * draw only in the first pass of a frame (passes of one frame are microseconds apart). */
 void __cdecl OnHud(void)
 {
-    /* The HUD function runs once per player view (twice per frame in the dock): only the pass right after the
-     * pause menu drew its items (Resume, Options...) decides and draws, so the menu is drawn once per frame. */
-    int n = g_pause_texts;
+    static LARGE_INTEGER last;
+    LARGE_INTEGER now, freq;
+    int dock;
 
     g_hud_tick = GetTickCount();
     if (g_dock_seen) {
         g_dock_seen = 0;
         g_dock_tick = g_hud_tick;
     }
-    if (n == 0)
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    if ((now.QuadPart - last.QuadPart) * 1000 < freq.QuadPart * 2) {   /* < 2 ms: same frame */
+        last = now;
         return;
-    g_pause_texts = 0;
-    g_pause_items = n >= 3;
-    if (g_pause_items || g_menu_open)
-    {
-        int dock = GetTickCount() - g_dock_tick < 500;
-        /* dock: raised (its pause screen shows the 100% bar and panels below the centre); hint left, above the
-         * info icons (bottle column x -0.35) */
-        MenuDraw(dock ? 0.22f : 0.0f, -0.35f, -0.32f);
     }
+    last = now;
+    g_pause_texts = 0;
+    /* dock: raised (it shows the 100% bar and panels below the centre); levels: centred */
+    dock = GetTickCount() - g_dock_tick < 500;
+    MenuDraw(dock ? 0.22f : 0.0f, -0.35f, -0.32f);
 }
 
 extern void TitleStub(void), HudStub(void), MenuItemStub(void), TitleTextStub(void), DockStub(void);
@@ -862,7 +905,7 @@ static void MenuInstall(void)
         else
             Log("Menu: title text call not as expected, the game's title menu stays visible");
     }
-    Log("Menu: Pirates Tweaks (F1 on the title screen and in the pause menu)");
+    Log("Menu: Pirates Tweaks (key 0x%02X): title main menu, in game, pause", g_menu_key);
 }
 
 static int SiteIsOriginal(const struct site *s)
