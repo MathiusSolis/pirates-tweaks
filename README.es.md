@@ -42,6 +42,10 @@ Estos problemas siguen abiertos en pantallas panorámicas y se corregirán más 
 - El buscador de tesoros de la brújula de Jack Sparrow no está centrado y se sale del HUD.
 - En algunos niveles, los iconos de "encuentra estos personajes/objetos" de la parte superior de la pantalla aparecen
   apilados en vertical y se salen por arriba, en vez de ir en una fila.
+- En el muelle, el texto de la zona de las botellas (los minikits) no se queda quieto: se va moviendo hacia el centro
+  a medida que el personaje se acerca. Es lo mismo que pasaba antes con la tecla para comprar un personaje.
+- En el muelle pasa lo mismo con el contador de los bloques dorados (por ejemplo "4/20", en la zona de la playa): se
+  va centrando a medida que el personaje se acerca.
 
 ## Instalación
 

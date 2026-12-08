@@ -42,6 +42,10 @@ These problems are still open on wide screens and will be fixed later:
 - Jack Sparrow's compass treasure finder is not centred and goes off the HUD.
 - In some levels the "find these characters/objects" icons at the top of the screen are stacked vertically and go off
   the top, instead of sitting in a row.
+- In the dock, the text of the bottles (minikits) area does not stay in place: it drifts towards the centre as the
+  character gets closer. It is the same thing that used to happen with the key prompt for buying a character.
+- The same happens in the dock with the gold bricks counter (for example "4/20", in the beach area): it moves towards
+  the centre as the character gets closer.
 
 ## Installation
 
