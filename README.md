@@ -56,39 +56,74 @@ Requirements:
 - The **Steam** version, `LEGOPirates.exe` 1.1.0.0. Other versions are detected and left alone (see the log).
 - An ASI loader: [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader), Win32 build, renamed to
   **`dinput8.dll`** (the game loads DirectInput 8).
-- In the game's options, the aspect ratio must be the automatic one (from the screen), the default.
+- In the game's options, the aspect ratio must be the automatic one (from the screen), the default, unless you set
+  one with `AspectRatio`.
 
 Steps:
 1. Copy `dinput8.dll`, `PiratesTweaks.asi` and `PiratesTweaks.ini` into the game folder, next to `LEGOPirates.exe`.
-2. **Linux / Steam Deck (Proton):** Wine only uses a native `dinput8.dll` if you tell it to. Steam launch options:
+   On Linux, copy `PiratesTweaks-launch.sh` too.
+2. **Linux / Steam Deck (Proton):** use the script as the Steam launch option, with the path of the game folder:
    ```
-   WINEDLLOVERRIDES="dinput8=n,b" %command%
+   "/path/to/the/game/folder/PiratesTweaks-launch.sh" %command%
    ```
-   If your resolution is missing from the game's list (Proton offers its own list of fullscreen modes), GE-Proton can
-   add it, for example:
+   The script does two things: it tells Wine to use the `dinput8.dll` in the folder (without that the mod does not
+   load) and, if you set a `Resolution` in the `.ini`, it adds it to Proton's list of resolutions. Proton only offers
+   its own list in full screen, so without the script a resolution like 2560x720 cannot be used. If you would rather
+   not use the script, `WINEDLLOVERRIDES="dinput8=n,b" %command%` is enough, but you only get the resolutions Proton
+   already offers.
+3. Start the game. `PiratesTweaks.log` appears next to the `.asi`, for example:
    ```
-   WINE_FULLSCREEN_FSR=1 WINE_FULLSCREEN_FSR_CUSTOM_MODE=3840x1080 WINEDLLOVERRIDES="dinput8=n,b" %command%
-   ```
-3. Start the game. `PiratesTweaks.log` shows up next to the `.asi`, for example:
-   ```
-   PiratesTweaks 1.0
+   PiratesTweaks 1.1
+   Resolution: 3840x1080 (game setting), desktop 3840x1080
+   Menu: Pirates Tweaks (key 0x3B): title main menu, in game, pause
    Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)
    Screen ratio 3.5556: wide-screen fixes on
    ```
 
-The screen shape is read from the game continuously, so changing the resolution in the game needs no restart.
-To uninstall, delete `PiratesTweaks.asi`.
+The screen shape is read from the game all the time, so changing the resolution in game needs no restart. To
+uninstall, delete `PiratesTweaks.asi`.
+
+## In-game menu
+
+Press **F1** (it can be changed with `MenuKey`) to open the **Pirates Tweaks** menu. It works in the title screen
+menus, while playing and in the pause menu. It does not open in Load game, New game or the quit-to-desktop dialog, so
+the game's menu behind it does not break. While it is open, the game does not get the keys.
+
+| Option | What it does |
+|---|---|
+| FOV | Moves the camera out or in (same as `FOV` in the `.ini`). |
+| Aspect ratio | `auto` or a fixed shape: 16:9, 21:9, 32:9. |
+| Resolution | `auto` or a wide resolution. It shows the resolution the game is using. |
+| Stutter fix | Turns the stutter fix on or off. |
+
+Use the arrows: up and down to pick an option, left and right to change its value. **Accept** applies the changes
+and saves them to the `.ini`; **Cancel** or Esc close it without changing anything. FOV, shape and the stutter fix
+apply at once. A resolution the system already offers applies at once too; if it does not (on Linux, one the script
+has not added to Proton yet), a red notice appears and it applies when you restart the game.
+
+The menu and the game's video menu stay in sync: change the resolution in one and the other shows it, and the `.ini`
+is updated so a restart does not bring the old one back.
 
 ## Settings (`PiratesTweaks.ini`)
 
+Everything can also be changed from the in-game menu.
+
 ```ini
 [PiratesTweaks]
+Resolution = auto
+AspectRatio = auto
 FOV = 1.0
+FixStutter = on
+MenuKey = F1
 ```
 
 | Key | Meaning |
 |---|---|
-| `FOV` | Camera field of view multiplier, 0.5 to 2.0. `1.0` = the game's camera. Higher values move the view out. The right value depends on taste and on the physical height of the screen: 1.2 suits a 32:9 screen that is 1080 pixels high, while a taller screen of the same shape may not need any. |
+| `Resolution` | `auto` (whatever the game has) or `WIDTHxHEIGHT`, e.g. `2560x720`. Used only if it fits the screen and the system offers it; otherwise the game starts with its own and the `.ini` is left alone. So if you unplug an external monitor, the game does not stay on a resolution the screen cannot show. |
+| `AspectRatio` | `auto` (from the resolution) or a fixed shape: `16:9`, `21:9`, `32:9`, any `width:height`, or a number such as `2.37`. |
+| `FOV` | Camera field of view multiplier, 0.5 to 2.0. `1.0` = the game's camera. Higher values move the view out. It depends on taste and on the screen's physical height: 1.2 suits a 32:9 screen of 1080 pixels height, and a taller screen of the same shape may need nothing. |
+| `FixStutter` | `on` (default): the game keeps its frame rate while it preloads the next area. `off`: as the original game. |
+| `MenuKey` | Key that opens the menu: `F1` to `F12`, letters, digits, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Tab`, `Backspace`, or a DirectInput scan code such as `0x3B`. |
 
 ## Building from source
 
@@ -97,7 +132,7 @@ On Arch / CachyOS:
 ```sh
 sudo pacman -S mingw-w64-gcc python
 make          # builds PiratesTweaks.asi
-make dist     # dist/PiratesTweaks-1.0.zip: PiratesTweaks.asi, PiratesTweaks.ini, README.md, LICENSE
+make dist     # dist/PiratesTweaks-1.1.zip: PiratesTweaks.asi, PiratesTweaks.ini, PiratesTweaks-launch.sh, README.md, README.es.md, LICENSE
 ```
 
 On other systems any i686 MinGW-w64 toolchain works. All of pirates-tweaks is in `src/piratestweaks.c`.

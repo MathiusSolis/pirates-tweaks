@@ -58,41 +58,75 @@ Requisitos:
 - Un cargador de ASI: [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader), compilación Win32,
   renombrado a **`dinput8.dll`** (el juego carga DirectInput 8).
 - En las opciones del juego, la relación de aspecto debe ser la automática (según la pantalla), que es la
-  predeterminada.
+  predeterminada, salvo que fijes una con `AspectRatio`.
 
 Pasos:
 1. Copia `dinput8.dll`, `PiratesTweaks.asi` y `PiratesTweaks.ini` a la carpeta del juego, junto a
-   `LEGOPirates.exe`.
-2. **Linux / Steam Deck (Proton):** Wine solo usa un `dinput8.dll` nativo si se lo indicas. Opciones de lanzamiento
-   de Steam:
+   `LEGOPirates.exe`. En Linux copia también `PiratesTweaks-launch.sh`.
+2. **Linux / Steam Deck (Proton):** usa el script como opción de lanzamiento de Steam, con la ruta de la carpeta del
+   juego:
    ```
-   WINEDLLOVERRIDES="dinput8=n,b" %command%
+   "/ruta/a/la/carpeta/del/juego/PiratesTweaks-launch.sh" %command%
    ```
-   Si tu resolución no aparece en la lista del juego (Proton ofrece su propia lista de modos a pantalla completa),
-   GE-Proton puede agregarla, por ejemplo:
-   ```
-   WINE_FULLSCREEN_FSR=1 WINE_FULLSCREEN_FSR_CUSTOM_MODE=3840x1080 WINEDLLOVERRIDES="dinput8=n,b" %command%
-   ```
+   El script hace dos cosas: le dice a Wine que use el `dinput8.dll` de la carpeta (sin eso el mod no se carga) y,
+   si en el `.ini` pusiste una `Resolution`, la agrega a la lista de resoluciones de Proton. Proton solo ofrece su
+   propia lista a pantalla completa, así que sin el script una resolución como 2560x720 no se puede usar. Si
+   prefieres no usar el script, basta con `WINEDLLOVERRIDES="dinput8=n,b" %command%`, pero entonces solo tendrás
+   las resoluciones que Proton ya ofrece.
 3. Inicia el juego. `PiratesTweaks.log` aparece junto al `.asi`, por ejemplo:
    ```
-   PiratesTweaks 1.0
+   PiratesTweaks 1.1
+   Resolution: 3840x1080 (game setting), desktop 3840x1080
+   Menu: Pirates Tweaks (key 0x3B): title main menu, in game, pause
    Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)
    Screen ratio 3.5556: wide-screen fixes on
    ```
 
-La forma de la pantalla se lee del juego de forma continua, así que cambiar la resolución dentro del juego no requiere reiniciar.
-Para desinstalar, borra `PiratesTweaks.asi`.
+La forma de la pantalla se lee del juego todo el tiempo, así que cambiar la resolución dentro del juego no requiere
+reiniciar. Para desinstalar, borra `PiratesTweaks.asi`.
+
+## Menú dentro del juego
+
+Pulsa **F1** (se puede cambiar con `MenuKey`) para abrir el menú **Pirates Tweaks**. Funciona en los menús de la
+pantalla de título, jugando y en la pausa. No se abre en Cargar partida, Nueva partida ni en el diálogo de salir al
+escritorio, para no romper el menú del juego que queda detrás. Mientras está abierto, el juego no recibe las teclas.
+
+| Opción | Qué hace |
+|---|---|
+| FOV | Aleja o acerca la cámara (igual que `FOV` en el `.ini`). |
+| Aspect ratio | `auto` o una forma fija: 16:9, 21:9, 32:9. |
+| Resolution | `auto` o una resolución panorámica. Muestra la resolución que el juego está usando. |
+| Stutter fix | Activa o desactiva la corrección de los tirones. |
+
+Se mueve con las flechas: arriba y abajo para elegir la opción, izquierda y derecha para cambiar el valor. **Accept**
+aplica los cambios y los guarda en el `.ini`; **Cancel** o Esc cierran sin cambiar nada. El FOV, la forma y la
+corrección de tirones se aplican al momento. Una resolución que el sistema ya ofrece también se aplica al momento;
+si no la ofrece (en Linux, una que el script todavía no agregó a Proton), aparece un aviso en rojo y se aplica al
+reiniciar el juego.
+
+El menú y el menú de vídeo del juego van sincronizados: si cambias la resolución en uno, el otro la muestra, y el
+`.ini` se actualiza para que al reiniciar no vuelva la anterior.
 
 ## Configuración (`PiratesTweaks.ini`)
 
+Todo se puede cambiar también desde el menú dentro del juego.
+
 ```ini
 [PiratesTweaks]
+Resolution = auto
+AspectRatio = auto
 FOV = 1.0
+FixStutter = on
+MenuKey = F1
 ```
 
 | Clave | Significado |
 |---|---|
-| `FOV` | Multiplicador del campo de visión de la cámara, de 0.5 a 2.0. `1.0` = la cámara del juego. Los valores más altos alejan la vista. El valor adecuado depende del gusto y de la altura física de la pantalla: 1.2 va bien en una pantalla 32:9 de 1080 píxeles de alto, y una pantalla más alta con la misma forma puede no necesitar ninguno. |
+| `Resolution` | `auto` (la que tenga el juego) o `ANCHOxALTO`, por ejemplo `2560x720`. Solo se usa si cabe en la pantalla y el sistema la ofrece; si no, el juego arranca con la suya y el `.ini` no se toca. Así, si desconectas un monitor externo, el juego no queda con una resolución que la pantalla no admite. |
+| `AspectRatio` | `auto` (según la resolución) o una forma fija: `16:9`, `21:9`, `32:9`, cualquier `ancho:alto` o un número como `2.37`. |
+| `FOV` | Multiplicador del campo de visión de la cámara, de 0.5 a 2.0. `1.0` = la cámara del juego. Los valores más altos alejan la vista. Depende del gusto y de la altura física de la pantalla: 1.2 va bien en una pantalla 32:9 de 1080 píxeles de alto, y una pantalla más alta con la misma forma puede no necesitar nada. |
+| `FixStutter` | `on` (predeterminado): el juego mantiene los fotogramas mientras precarga la siguiente zona. `off`: como el juego original. |
+| `MenuKey` | Tecla que abre el menú: `F1` a `F12`, letras, números, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Tab`, `Backspace`, o un código de tecla de DirectInput como `0x3B`. |
 
 ## Compilar desde el código fuente
 
@@ -101,7 +135,7 @@ En Arch / CachyOS:
 ```sh
 sudo pacman -S mingw-w64-gcc python
 make          # builds PiratesTweaks.asi
-make dist     # dist/PiratesTweaks-1.0.zip: PiratesTweaks.asi, PiratesTweaks.ini, README.md, LICENSE
+make dist     # dist/PiratesTweaks-1.1.zip: PiratesTweaks.asi, PiratesTweaks.ini, PiratesTweaks-launch.sh, README.md, README.es.md, LICENSE
 ```
 
 En otros sistemas sirve cualquier toolchain MinGW-w64 i686. Todo pirates-tweaks está en `src/piratestweaks.c`.
