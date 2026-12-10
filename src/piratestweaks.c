@@ -921,7 +921,7 @@ void __cdecl OnHud(void)
     g_pause_texts = 0;
     /* dock: raised (it shows the 100% bar and panels below the centre); levels: centred */
     dock = GetTickCount() - g_dock_tick < 500;
-    MenuDraw(dock ? 0.22f : 0.0f, -0.35f, -0.32f);
+    MenuDraw(dock ? 0.15f : -0.07f, -0.35f, -0.32f);   /* a little lower since the Stutter fix line */
 }
 
 extern void TitleStub(void), HudStub(void), MenuItemStub(void), TitleTextStub(void), DockStub(void);
