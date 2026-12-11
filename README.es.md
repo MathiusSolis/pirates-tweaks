@@ -48,6 +48,15 @@ Estos problemas siguen abiertos en pantallas panorámicas y se corregirán más 
 - En el muelle pasa lo mismo con el contador de los bloques dorados (por ejemplo "4/20", en la zona de la playa): se
   va centrando a medida que el personaje se acerca.
 
+## Versiones de las tiendas
+
+El objetivo es que funcione con las versiones de **Steam** y de **GOG**. Por ahora solo está probado con la de Steam.
+La de GOG suele traer el mismo juego sin la protección de Steam, pero su ejecutable no tiene por qué ser idéntico, así
+que está pendiente de comprobar. Si el mod no reconoce el ejecutable, no toca nada y lo indica en el registro.
+
+Para cualquier otra versión, el código está abierto: las direcciones y cómo se encontró cada una están en
+[docs/RESEARCH.md](docs/RESEARCH.md) (en inglés), así que se puede adaptar, a mano o con ayuda de una IA.
+
 ## Instalación
 
 Por ahora no hay releases para descargar: hay que compilarlo (ver [Compilar desde el código fuente](#compilar-desde-el-código-fuente)).

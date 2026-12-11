@@ -48,6 +48,16 @@ These problems are still open on wide screens and will be fixed later:
 - The same happens in the dock with the gold bricks counter (for example "4/20", in the beach area): it moves towards
   the centre as the character gets closer.
 
+## Store versions
+
+The goal is for it to work with both the **Steam** and the **GOG** versions. For now it has only been tested with the
+Steam one. The GOG version usually ships the same game without Steam's protection, but its executable is not
+necessarily identical, so that is still to be checked. If the mod does not recognise the executable, it changes
+nothing and says so in the log.
+
+For any other version, the code is open: the addresses and how each one was found are in
+[docs/RESEARCH.md](docs/RESEARCH.md), so it can be adapted, by hand or with the help of an AI.
+
 ## Installation
 
 There are no releases to download yet, so for now you have to build it from source (see
