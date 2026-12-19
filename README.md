@@ -14,6 +14,8 @@
 
 ## What it fixes
 
+### Wide screens
+
 Tested by the author at 3840x1080 (32:9), 2560x1080 (21:9) and 1920x1080 (16:9).
 
 | Problem | With pirates-tweaks |
@@ -26,13 +28,33 @@ Tested by the author at 3840x1080 (32:9), 2560x1080 (21:9) and 1920x1080 (16:9).
 | Character select (dock, free play) and the story mode character wheel: icons too large and overlapping, animations jumping | Laid out as at 16:9, smooth animations |
 | Floating portraits (character to buy, the donkey's carrot) follow the player instead of staying over their object | Fixed over their object |
 | Auto-aim: cursor and target out of step | The target locks as in the original game |
-| **Stutter** above 60 fps when walking between areas (dock, some levels, loading transitions): the game capped itself to 60 fps during every area preload | Smooth at any frame rate |
 
 Optional: a **camera field of view** multiplier (see Settings). On wide screens the game narrows the vertical view, and
 a value like 1.2 shows more of the level. The HUD and effects follow it.
 
 Not supported: screens wider than 32:9 (the levels are not modelled that far to the sides). Screens narrower than 16:9
 are left as the game draws them.
+
+### Stuttering
+
+> [!NOTE]
+> **The hitches have nothing to do with the frame rate itself**, but with how the game works inside: its frame limiter
+> lowers its target while something loads. That is what the mod fixes. In this game the drop is to 60 fps, so if you
+> play at 60 you do not notice it; above that it happens at any rate, be it 75, 200 or 400, and the higher the rate,
+> the more you notice it.
+>
+> Tested between 60 and 120 fps. At higher rates it should work just the same, as long as the game supports them: we
+> know of no documented limit, and if some very high rate causes problems, that will depend on the game and not on
+> this fix.
+
+#### Hitches when walking between areas
+
+When you walk between areas (the dock, some levels, the loading transitions), the game loads the next one in the
+background. Meanwhile **its frame limiter stayed at 60**, so the game dropped to 60 again and again and climbed back
+up.
+
+With pirates-tweaks the limiter keeps its target while loading. Loading works just the same; the game simply no longer
+slows down meanwhile.
 
 ## Known issues
 

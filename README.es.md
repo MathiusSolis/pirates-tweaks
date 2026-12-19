@@ -14,6 +14,8 @@
 
 ## Qué corrige
 
+### Pantalla panorámica
+
 Probado por el autor a 3840x1080 (32:9), 2560x1080 (21:9) y 1920x1080 (16:9).
 
 | Problema | Con pirates-tweaks |
@@ -26,13 +28,32 @@ Probado por el autor a 3840x1080 (32:9), 2560x1080 (21:9) y 1920x1080 (16:9).
 | Selección de personaje (muelle, juego libre) y rueda de personajes del modo historia: iconos demasiado grandes y superpuestos, animaciones con saltos | Distribuidos como en 16:9, con animaciones fluidas |
 | Los retratos flotantes (personaje por comprar, la zanahoria del burro) siguen al jugador en vez de quedarse sobre su objeto | Fijos sobre su objeto |
 | Autoapuntado: el cursor y el objetivo desfasados | El objetivo se fija como en el juego original |
-| **Tirones** por encima de 60 fps al caminar entre zonas (muelle, algunos niveles, transiciones de carga): el juego se limitaba a sí mismo a 60 fps durante cada precarga de zona | Fluido a cualquier tasa de fotogramas |
 
 Opcional: un multiplicador del **campo de visión de la cámara** (ver Configuración). En pantallas panorámicas el juego
 estrecha la vista vertical, y un valor como 1.2 muestra más del nivel. El HUD y los efectos lo siguen.
 
 No compatible: pantallas más anchas que 32:9 (los niveles no están modelados tan lejos hacia los lados). Las
 pantallas más estrechas que 16:9 quedan como las dibuja el juego.
+
+### Tirones (stuttering)
+
+> [!NOTE]
+> **Los tirones no tienen que ver con la tasa de FPS en sí**, sino con cómo trabaja el juego por dentro: su limitador
+> de FPS baja el objetivo mientras se carga algo. Eso es lo que corrige el mod. En este juego la caída es a 60 FPS,
+> así que jugando a 60 no se nota; por encima de eso ocurre a cualquier tasa, sea 75, 200 o 400, y mientras más alta,
+> más se nota.
+>
+> Probado entre 60 y 120 FPS. A tasas mayores debería funcionar igual, siempre que el juego las soporte: no conocemos
+> un límite documentado, y si alguna tasa muy alta da problemas, dependerá del juego y no de esta corrección.
+
+#### Tirones al caminar entre zonas
+
+Al caminar entre zonas (el muelle, algunos niveles, las transiciones de carga), el juego carga la siguiente en segundo
+plano. Mientras tanto, **su limitador de FPS se quedaba en 60**, así que el juego caía a 60 una y otra vez y volvía a
+subir.
+
+Con pirates-tweaks el limitador mantiene su objetivo durante las cargas. La carga sigue igual; solo que el juego ya no
+se frena mientras tanto.
 
 ## Problemas conocidos
 
