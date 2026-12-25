@@ -66,7 +66,10 @@
 #define F_BUYKEY_Y     0xA31FF4u    /* key under a character to buy: 1/Ky */
 
 static FILE *g_log;
-static double g_fov_mul = 1.0;
+static double g_fov_mul = 1.0;     /* WorldFOV: gameplay */
+static double g_fov_cut = 1.0;     /* CutsceneFOV */
+static double g_fov_title = 1.0;   /* TitleFOV: title screen and main menu */
+static double SceneFovMul(void);
 static int g_fix_stutter = 1;   /* FixStutter: frame limiter fix (0x477904 je -> jmp) */
 static int g_ws_state = -1;   /* last state logged: 0 nothing to fix, 1 on, 2 not supported */
 static float g_ratio_override; /* AspectRatio from the INI (0 = auto) */
@@ -95,8 +98,8 @@ void __cdecl OnCamera(const float *src)
             Log("world camera from %p: %s", (const void *)src, scene ? "scene camera" : "not a scene camera");
         last_src = src, last_scene = scene;
     }
-    if (g_fov_mul != 1.0 && SceneCamScaled(src)) {
-        fov = (float)(fov * g_fov_mul);
+    if (SceneCamScaled(src) && SceneFovMul() != 1.0) {
+        fov = (float)(fov * SceneFovMul());
         *(volatile float *)CAM_FOV = fov;
     }
 
@@ -216,16 +219,29 @@ static char g_aspect_custom[64];
 static float g_aspect_custom_val;
 static int g_aspect_sel;   /* index into k_aspects, or ASPECT_PRESETS = the custom value */
 
+/* a FOV multiplier from the INI: 0.5 .. max, else 1.0 (the menu offers 1.00 .. 1.50 for gameplay, 1.00 .. 3.00 for
+ * cutscenes and the title screen: past that the view is no longer a picture, only a stretched blur) */
+static double ReadFov(const char *ini, const char *key, double max)
+{
+    char buf[64];
+    double v;
+
+    GetPrivateProfileStringA("PiratesTweaks", key, "1.0", buf, sizeof buf, ini);
+    v = atof(buf);
+    if (!(v >= 0.5 && v <= max + 0.001)) {
+        Log("%s = %s out of range (0.5..%.1f), using 1.0", key, buf, max);
+        v = 1.0;
+    }
+    return v;
+}
+
 static void ReadIni(const char *ini)
 {
     char buf[64];
 
-    GetPrivateProfileStringA("PiratesTweaks", "FOV", "1.0", buf, sizeof buf, ini);
-    g_fov_mul = atof(buf);
-    if (!(g_fov_mul >= 0.5 && g_fov_mul <= 2.0)) {
-        Log("FOV = %s out of range (0.5..2.0), using 1.0", buf);
-        g_fov_mul = 1.0;
-    }
+    g_fov_mul = ReadFov(ini, "WorldFOV", 2.0);
+    g_fov_cut = ReadFov(ini, "CutsceneFOV", 3.0);
+    g_fov_title = ReadFov(ini, "TitleFOV", 3.0);
     GetPrivateProfileStringA("PiratesTweaks", "AspectRatio", "auto", buf, sizeof buf, ini);
     buf[strcspn(buf, " \t;")] = 0;
     g_ratio_override = ParseRatio(buf);
@@ -576,11 +592,10 @@ static void BuildResolutionList(void)
 }
 
 /* ---- the page's options: each change is applied at once where possible and saved to the INI ---- */
-enum { ROW_STUTTER, ROW_ASPECT, ROW_RESOLUTION, ROW_FOV, ROW_BACK, ROW_COUNT };
+enum { ROW_STUTTER, ROW_ASPECT, ROW_RESOLUTION, ROW_FOV, ROW_FOV_CUT, ROW_FOV_TITLE, ROW_BACK, ROW_COUNT };
 
 #define FOV_MIN   1.0
 #define FOV_STEP  0.05
-#define FOV_STEPS 11           /* 1.00 .. 1.50 */
 
 static void Save(const char *key, const char *value)
 {
@@ -630,19 +645,21 @@ static void StepResolution(int step)
     Save("Resolution", buf);
 }
 
-/* 1.00 .. 1.50 in steps of 0.05, wrapping; a value from the INI outside the grid goes to its next grid value */
-static void StepFov(int step)
+/* from 1.00 in steps of 0.05 up to max (1.50 gameplay, 3.00 cutscenes and title screen), wrapping; a value from the
+ * INI outside the grid goes to its next grid value */
+static void StepFov(double *mul, const char *key, double max, int step)
 {
     char buf[16];
-    double k = (g_fov_mul - FOV_MIN) / FOV_STEP;
+    double k = (*mul - FOV_MIN) / FOV_STEP;
+    int steps = (int)((max - FOV_MIN) / FOV_STEP + 0.5) + 1;
     int n = step > 0 ? (int)floor(k + 0.001) + 1 : (int)ceil(k - 0.001) - 1;
 
-    if (n < 0 || n >= FOV_STEPS)    /* past an end: wrap */
-        n = step > 0 ? 0 : FOV_STEPS - 1;
-    g_fov_mul = FOV_MIN + n * FOV_STEP;
+    if (n < 0 || n >= steps)    /* past an end: wrap */
+        n = step > 0 ? 0 : steps - 1;
+    *mul = FOV_MIN + n * FOV_STEP;
     g_last_fov = -1.0f;   /* the next camera copy recomputes the HUD factors with the new value */
-    snprintf(buf, sizeof buf, "%.2f", g_fov_mul);
-    Save("FOV", buf);
+    snprintf(buf, sizeof buf, "%.2f", *mul);
+    Save(key, buf);
 }
 
 static void StepOption(int row, int step)
@@ -660,7 +677,13 @@ static void StepOption(int row, int step)
         StepResolution(step);
         break;
     case ROW_FOV:
-        StepFov(step);
+        StepFov(&g_fov_mul, "WorldFOV", 1.5, step);
+        break;
+    case ROW_FOV_CUT:
+        StepFov(&g_fov_cut, "CutsceneFOV", 3.0, step);
+        break;
+    case ROW_FOV_TITLE:
+        StepFov(&g_fov_title, "TitleFOV", 3.0, step);
         break;
     }
 }
@@ -688,7 +711,13 @@ static void RowText(int row, char *out, size_t size)
         }
         break;
     case ROW_FOV:
-        snprintf(out, size, "FOV: %.2f", g_fov_mul);
+        snprintf(out, size, "World FOV: %.2f", g_fov_mul);
+        break;
+    case ROW_FOV_CUT:
+        snprintf(out, size, "Cutscene FOV: %.2f", g_fov_cut);
+        break;
+    case ROW_FOV_TITLE:
+        snprintf(out, size, "Title screen FOV: %.2f", g_fov_title);
         break;
     default:
         snprintf(out, size, "Back");
@@ -875,6 +904,8 @@ static void MenuInstall(void)
 #define PROJ_FOV_LOAD   0x00495F66u   /* fld dword [esi+0x40]; fmul dword [0xC96684] (9 bytes) */
 #define BEGIN_CAM_RET   0x00467FABu   /* return address inside 0x467F90(camera, flag), a shared "apply camera" */
 #define GAME_OBJECT     0x00F6CE1Cu   /* +0x20E4: loading screen object, non-zero while it shows */
+#define IN_CUTSCENE     0x00E59380u   /* 1 while a cutscene plays, 0 in gameplay (found by memory diff) */
+#define IN_FRONTEND     0x00F7DE60u   /* 1 on the title screen and main menu, 0 in the hub and levels */
 #define CAM_SEEN_MAX    256
 
 /* Scene cameras: the caller of 0x496ED0, or the caller of 0x467F90 when the camera comes through it. The first seven
@@ -887,6 +918,16 @@ static const unsigned int k_scene_cams[] = {
 float g_cam_mul_now = 1.0f;          /* read by CamFovStub instead of the game's constant 1.0 */
 static const float *volatile g_scaled_cams[8];   /* last scene cameras that got the multiplier */
 static volatile LONG g_scaled_next;
+
+/* the multiplier for the scene cameras now: title screen, cutscene or gameplay */
+static double SceneFovMul(void)
+{
+    if (*(volatile int *)IN_FRONTEND == 1)
+        return g_fov_title;
+    if (*(volatile int *)IN_CUTSCENE == 1)
+        return g_fov_cut;
+    return g_fov_mul;
+}
 
 static int SceneCamScaled(const float *cam)
 {
@@ -962,7 +1003,7 @@ void __cdecl __attribute__((force_align_arg_pointer)) OnCameraUse(const float *c
     if (!loading)
         for (i = 0; i < sizeof k_scene_cams / sizeof k_scene_cams[0]; i++)
             if (k_scene_cams[i] == who) {
-                g_cam_mul_now = (float)g_fov_mul;
+                g_cam_mul_now = (float)SceneFovMul();
                 if (!SceneCamScaled(cam))
                     g_scaled_cams[InterlockedIncrement(&g_scaled_next) & 7] = cam;
                 break;
@@ -978,7 +1019,12 @@ static DWORD WINAPI CamLogThread(LPVOID unused)
     (void)unused;
 
     for (second = 1;; second++) {
+        static int last_state = -1;
+        int state = *(volatile int *)IN_FRONTEND == 1 ? 2 : *(volatile int *)IN_CUTSCENE == 1;
         Sleep(1000);
+        if (state != last_state)
+            Log("cam t=%u state: %s", second, state == 2 ? "title screen" : state ? "cutscene" : "gameplay");
+        last_state = state;
         n = g_cam_n;
         for (; shown < n; shown++) {
             const struct cam_seen *c = &g_cams[shown];
@@ -1033,8 +1079,8 @@ static void SceneFovInstall(void)
         return;
     }
     g_scene_fov_on = 1;
-    if (g_fov_mul != 1.0)
-        Log("Camera field of view x%.2f (gameplay, cutscenes and title screen)", g_fov_mul);
+    Log("Camera field of view: gameplay x%.2f, cutscenes x%.2f, title screen x%.2f", g_fov_mul, g_fov_cut,
+        g_fov_title);
     if (g_log_cameras) {
         CloseHandle(CreateThread(NULL, 0, CamLogThread, NULL, 0, NULL));
         Log("LogCameras: camera log on (debug)");
