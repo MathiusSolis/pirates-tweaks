@@ -157,7 +157,8 @@ y × Ky·0.949, and the right one (compass) −0.01 at 32:9 (scaled with the fre
   character to buy (`FUN_005a8510`, ret `0x41B146`) at the same x. The record is corrected for the portrait, so the
   key text gets the inverse: x × KF/Kx, y × KF/Ky (KF: field of view change, below).
 - The counters floating over a dock area are the same case: text with `FUN_005a8510` at the area's effect record, so
-  they get the same inverse. Bottles (minikits) "1/10": called from `0x7E4721` (element routine).
+  they get the same inverse. Bottles (minikits) "1/10": called from `0x7E4721` (element routine). Gold bricks counters
+  ("17/24", every gold brick pile in the dock): called from `0x6F9A24`.
 
 ### 4.5 Flying effect records: studs, auto-aim marker, button prompts
 

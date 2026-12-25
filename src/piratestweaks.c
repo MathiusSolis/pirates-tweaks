@@ -1414,12 +1414,12 @@ static void FindRowInstall(void)
 }
 
 /* ---------------------------------------------------------------------------------------------------------------
- * Dock: counters floating over an area (bottles / minikits "1/10" from 0x7E4721), drawn as text with FUN_005a8510
- * at the position of the area's effect record. That record is corrected for the floating
+ * Dock: counters floating over an area (bottles / minikits "1/10" from 0x7E4721, gold bricks "17/24" from 0x6F9A24),
+ * drawn as text with FUN_005a8510 at the position of the area's effect record. That record is corrected for the floating
  * portraits (Kx/Ky), so the text needs the inverse, as the key under a character to buy: x and y x F_BUYKEY_X/Y.
  * ------------------------------------------------------------------------------------------------------------- */
 #define TEXT_DRAW_3D     0x005A8510u
-static const unsigned int k_area_text_calls[] = {0x7E4721};   /* bottles */
+static const unsigned int k_area_text_calls[] = {0x7E4721, 0x6F9A24};   /* bottles; gold bricks */
 
 extern void AreaTextStub(void);
 __asm__(
