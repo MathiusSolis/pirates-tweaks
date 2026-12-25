@@ -29,8 +29,10 @@ Probado por el autor a 3840x1080 (32:9), 2560x1080 (21:9) y 1920x1080 (16:9).
 | Los retratos flotantes (personaje por comprar, la zanahoria del burro) siguen al jugador en vez de quedarse sobre su objeto | Fijos sobre su objeto |
 | Autoapuntado: el cursor y el objetivo desfasados | El objetivo se fija como en el juego original |
 
-Opcional: un multiplicador del **campo de visión de la cámara** (ver Configuración). En pantallas panorámicas el juego
-estrecha la vista vertical, y un valor como 1.2 muestra más del nivel. El HUD y los efectos lo siguen.
+Opcional: multiplicadores del **campo de visión de la cámara** (ver Configuración), uno para jugar, otro para las
+cinemáticas y otro para la pantalla de título. En pantallas panorámicas el juego estrecha la vista vertical, y un valor
+como 1.2 muestra más del nivel. El HUD y los efectos lo siguen; los menús, los textos y las pantallas de carga mantienen
+su tamaño.
 
 No compatible: pantallas más anchas que 32:9 (los niveles no están modelados tan lejos hacia los lados). Las
 pantallas más estrechas que 16:9 quedan como las dibuja el juego.
@@ -68,6 +70,9 @@ Estos problemas siguen abiertos en pantallas panorámicas y se corregirán más 
   a medida que el personaje se acerca. Es lo mismo que pasaba antes con la tecla para comprar un personaje.
 - En el muelle pasa lo mismo con el contador de los bloques dorados (por ejemplo "4/20", en la zona de la playa): se
   va centrando a medida que el personaje se acerca.
+
+**Planeado:** una opción para elegir qué tan cerca de los bordes de la pantalla quedan los grupos del HUD (retratos,
+corazones, contadores). En pantallas muy anchas quedan muy separados, y hay quienes los prefieren más al centro.
 
 ## Versiones de las tiendas
 
@@ -113,6 +118,8 @@ Pasos:
    PiratesTweaks 1.1
    Resolution: 3840x1080 (game setting), desktop 3840x1080
    Menu: "Pirates Tweaks" row added to the pause menu
+   Title menu: "Pirates Tweaks" entry added to the title screen menu
+   Camera field of view: gameplay x1.00, cutscenes x1.00, title screen x1.00
    Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)
    Screen ratio 3.5556: wide-screen fixes on
    ```
@@ -122,26 +129,27 @@ reiniciar. Para desinstalar, borra `PiratesTweaks.asi`.
 
 ## Menú dentro del juego
 
-Las opciones del mod están en el **menú de pausa del propio juego**: pausa y elige **Pirates Tweaks**, justo antes de
-la última fila. Se abre una página del menú del juego, con su misma letra, sonidos y controles.
+Las opciones del mod están en los **menús del propio juego**: elige **Pirates Tweaks** en el menú de la pantalla de
+título (debajo de Opciones) o en el menú de pausa (justo antes de la última fila). Se abre una página del menú del
+juego, con su misma letra, sonidos y controles.
 
 | Opción | Qué hace |
 |---|---|
 | Fix stutter | Activa o desactiva la corrección de tirones. |
 | Aspect ratio | `Auto` o una forma fija: 16:9, 21:9 o 32:9. Si en el `.ini` pusiste otra, por ejemplo `2.37`, aparece tal cual. |
 | Resolution | `Auto` o una resolución ancha. En `Auto` muestra la que está usando el juego. |
-| FOV | Aleja o acerca la cámara, de 1,00 a 1,50. |
+| World FOV | Aleja la cámara mientras juegas, de 1,00 a 1,50. |
+| Cutscene FOV | Lo mismo en las cinemáticas, de 1,00 a 3,00: sus cámaras están mucho más cerca. |
+| Title screen FOV | Lo mismo en la pantalla de título y sus menús, de 1,00 a 3,00. |
 
 Izquierda y derecha cambian el valor. **Cada cambio se aplica al momento y se guarda en el `.ini`**; no hay que aceptar
 nada. Si una resolución no se puede aplicar ahora (en Linux, una que el script todavía no agregó a Proton), la fila
 dice «restart to apply» y se usará al reiniciar el juego. El FOV y la forma de la imagen pueden verse recién al volver
 al juego.
 
-Por ahora está solo en el menú de pausa. En la pantalla de título el juego usa otro sistema de menús; queda pendiente.
-
 ## Configuración (`PiratesTweaks.ini`)
 
-Todo se puede cambiar también desde el menú de pausa. El menú y el `.ini` siempre coinciden: un cambio en el menú se
+Todo se puede cambiar también desde el menú dentro del juego. El menú y el `.ini` siempre coinciden: un cambio en el menú se
 escribe en el archivo al momento, y el archivo se lee al iniciar el juego. Si cambias la resolución en el menú de vídeo
 del juego, el `.ini` también se actualiza, para que al reiniciar no vuelva la anterior.
 
@@ -149,7 +157,9 @@ del juego, el `.ini` también se actualiza, para que al reiniciar no vuelva la a
 [PiratesTweaks]
 Resolution = auto
 AspectRatio = auto
-FOV = 1.0
+WorldFOV = 1.0
+CutsceneFOV = 1.0
+TitleFOV = 1.0
 FixStutter = on
 ```
 
@@ -157,8 +167,13 @@ FixStutter = on
 |---|---|
 | `Resolution` | `auto` (la que tenga el juego) o `ANCHOxALTO`, por ejemplo `2560x720`. Solo se usa si cabe en la pantalla y el sistema la ofrece; si no, el juego arranca con la suya y el `.ini` no se toca. Así, si desconectas un monitor externo, el juego no queda con una resolución que la pantalla no admite. |
 | `AspectRatio` | `auto` (según la resolución) o una forma fija: `16:9`, `21:9`, `32:9`, cualquier `ancho:alto` o un número como `2.37`. `21:9` es 64:27, la forma real de los monitores de 2560x1080 y 5120x2160. |
-| `FOV` | Multiplicador del campo de visión de la cámara, de 0.5 a 2.0. `1.0` = la cámara del juego. Los valores más altos alejan la vista. Depende del gusto y de la altura física de la pantalla: 1.2 va bien en una pantalla 32:9 de 1080 píxeles de alto, y una pantalla más alta con la misma forma puede no necesitar nada. |
+| `WorldFOV` | Multiplicador del campo de visión de la cámara mientras juegas, de 0.5 a 2.0 (el menú ofrece de 1,00 a 1,50). `1.0` = la cámara del juego. Los valores más altos alejan la vista. Depende del gusto y de la altura física de la pantalla: 1.2 va bien en una pantalla 32:9 de 1080 píxeles de alto, y una pantalla más alta con la misma forma puede no necesitar nada. |
+| `CutsceneFOV` | Lo mismo en las cinemáticas, de 0.5 a 3.0. |
+| `TitleFOV` | Lo mismo en la pantalla de título y sus menús, de 0.5 a 3.0. |
 | `FixStutter` | `on` (predeterminado): el juego mantiene los fotogramas mientras precarga la siguiente zona. `off`: como el juego original. |
+
+Una sección `[Debug]` con `LogCameras = on` anota en el log las cámaras con las que dibuja el juego, una vez por segundo.
+Es solo para reportar errores y para desarrollo, y el log crece mientras está activa.
 
 ## Compilar desde el código fuente
 
@@ -182,15 +197,21 @@ En otros sistemas sirve cualquier toolchain MinGW-w64 i686. Todo pirates-tweaks 
   anchos, y los textos en espacio de pantalla por (16/9)/ratio.
 - Cada función de dibujo se intercepta en su entrada y solo corrige a los llamadores que lo necesitan (se eligen
   por dirección de retorno); todo lo demás queda como lo dibuja el juego.
-- Menú: la fila se dibuja en la página de pausa del juego (id 2), antes de su última fila, y abre una página propia que
-  se agrega a la tabla de páginas del juego. Esa página lee las mismas señales de izquierda, derecha, aceptar y volver
-  que usa el juego, así que el manejo es el suyo.
+- Menú: en la pausa, la fila se dibuja en la página de pausa del juego (id 2), antes de su última fila, y abre una
+  página propia que se agrega a la tabla de páginas del juego. Esa página lee las mismas señales de izquierda, derecha,
+  aceptar y volver que usa el juego, así que el manejo es el suyo. Los menús de la pantalla de título son otro sistema
+  (widgets): ahí el mod agrega una entrada nueva con las propias funciones del juego, una copia de «Opciones», que abre
+  la misma página.
+- FOV: la proyección de todas las cámaras se arma en un solo lugar. El mod multiplica ahí el campo de visión, solo en
+  las cámaras que dibujan la escena 3D, y elige el valor según dos indicadores del juego: pantalla de título y
+  cinemática en curso.
 - Tirones: mientras se precarga la siguiente zona, el limitador de fotogramas cambiaba su objetivo a 60 fps. Con un solo
   byte se elimina.
 - Las correcciones se probaron primero en vivo sobre el juego en ejecución; el mod escribe el mismo código
   (`src/caves.h`, generado por `tools/research/dump_caves.py`) en el extremo vacío de la sección de código del
-  ejecutable, y un hilo actualiza los factores de corrección. El código se descifra al iniciar (SteamStub): el mod
-  espera a que aparezcan los bytes originales antes de parchear y no parchea nada si nunca coinciden.
+  ejecutable, y recalcula los factores de corrección cada vez que el juego fija su cámara del mundo. El código se
+  descifra al iniciar (SteamStub): el mod espera a que aparezcan los bytes originales antes de parchear y no parchea
+  nada si nunca coinciden.
 
 Los detalles están en [docs/RESEARCH.md](docs/RESEARCH.md) (en inglés).
 

@@ -29,8 +29,9 @@ Tested by the author at 3840x1080 (32:9), 2560x1080 (21:9) and 1920x1080 (16:9).
 | Floating portraits (character to buy, the donkey's carrot) follow the player instead of staying over their object | Fixed over their object |
 | Auto-aim: cursor and target out of step | The target locks as in the original game |
 
-Optional: a **camera field of view** multiplier (see Settings). On wide screens the game narrows the vertical view, and
-a value like 1.2 shows more of the level. The HUD and effects follow it.
+Optional: **camera field of view** multipliers (see Settings), one for playing, one for cutscenes and one for the title
+screen. On wide screens the game narrows the vertical view, and a value like 1.2 shows more of the level. The HUD and
+effects follow it; menus, texts and loading screens keep their size.
 
 Not supported: screens wider than 32:9 (the levels are not modelled that far to the sides). Screens narrower than 16:9
 are left as the game draws them.
@@ -69,6 +70,9 @@ These problems are still open on wide screens and will be fixed later:
   character gets closer. It is the same thing that used to happen with the key prompt for buying a character.
 - The same happens in the dock with the gold bricks counter (for example "4/20", in the beach area): it moves towards
   the centre as the character gets closer.
+
+**Planned:** an option to choose how far towards the screen edges the HUD groups go (portraits, hearts, counters). On
+very wide screens they sit far apart, and some players prefer them closer to the centre.
 
 ## Store versions
 
@@ -113,6 +117,8 @@ Steps:
    PiratesTweaks 1.1
    Resolution: 3840x1080 (game setting), desktop 3840x1080
    Menu: "Pirates Tweaks" row added to the pause menu
+   Title menu: "Pirates Tweaks" entry added to the title screen menu
+   Camera field of view: gameplay x1.00, cutscenes x1.00, title screen x1.00
    Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)
    Screen ratio 3.5556: wide-screen fixes on
    ```
@@ -122,26 +128,27 @@ uninstall, delete `PiratesTweaks.asi`.
 
 ## In-game menu
 
-The mod's options are in the **game's own pause menu**: pause and choose **Pirates Tweaks**, just before the last row.
-It opens a page of the game's menu, with the same font, sounds and controls.
+The mod's options are in the **game's own menus**: choose **Pirates Tweaks** in the title screen menu (below Options)
+or in the pause menu (just before the last row). It opens a page of the game's menu, with the same font, sounds and
+controls.
 
 | Option | What it does |
 |---|---|
 | Fix stutter | Turns the stutter fix on or off. |
 | Aspect ratio | `Auto` or a fixed shape: 16:9, 21:9 or 32:9. If you put another one in the `.ini`, for example `2.37`, it shows as it is. |
 | Resolution | `Auto` or a wide resolution. On `Auto` it shows the one the game is using. |
-| FOV | Moves the camera out or in, from 1.00 to 1.50. |
+| World FOV | Moves the camera out while playing, from 1.00 to 1.50. |
+| Cutscene FOV | The same for cutscenes, from 1.00 to 3.00: their cameras are much closer. |
+| Title screen FOV | The same for the title screen and its menus, from 1.00 to 3.00. |
 
 Left and right change the value. **Every change applies at once and is saved to the `.ini`**; there is nothing to
 accept. If a resolution cannot be applied now (on Linux, one the script has not added to Proton yet), the row says
 "restart to apply" and it will be used when you restart the game. The FOV and the picture shape may only be seen once
 you return to the game.
 
-For now it is only in the pause menu. The title screen uses another menu system; that is still pending.
-
 ## Settings (`PiratesTweaks.ini`)
 
-Everything can also be changed from the pause menu. The menu and the `.ini` always match: a change in the menu is
+Everything can also be changed from the in-game menu. The menu and the `.ini` always match: a change in the menu is
 written to the file at once, and the file is read when the game starts. If you change the resolution in the game's video
 menu, the `.ini` is updated too, so a restart does not bring the old one back.
 
@@ -149,7 +156,9 @@ menu, the `.ini` is updated too, so a restart does not bring the old one back.
 [PiratesTweaks]
 Resolution = auto
 AspectRatio = auto
-FOV = 1.0
+WorldFOV = 1.0
+CutsceneFOV = 1.0
+TitleFOV = 1.0
 FixStutter = on
 ```
 
@@ -157,8 +166,13 @@ FixStutter = on
 |---|---|
 | `Resolution` | `auto` (whatever the game has) or `WIDTHxHEIGHT`, e.g. `2560x720`. Used only if it fits the screen and the system offers it; otherwise the game starts with its own and the `.ini` is left alone. So if you unplug an external monitor, the game does not stay on a resolution the screen cannot show. |
 | `AspectRatio` | `auto` (from the resolution) or a fixed shape: `16:9`, `21:9`, `32:9`, any `width:height`, or a number such as `2.37`. `21:9` is 64:27, the real shape of 2560x1080 and 5120x2160 monitors. |
-| `FOV` | Camera field of view multiplier, 0.5 to 2.0. `1.0` = the game's camera. Higher values move the view out. It depends on taste and on the screen's physical height: 1.2 suits a 32:9 screen of 1080 pixels height, and a taller screen of the same shape may need nothing. |
+| `WorldFOV` | Camera field of view multiplier while playing, 0.5 to 2.0 (the menu offers 1.00 to 1.50). `1.0` = the game's camera. Higher values move the view out. It depends on taste and on the screen's physical height: 1.2 suits a 32:9 screen of 1080 pixels height, and a taller screen of the same shape may need nothing. |
+| `CutsceneFOV` | The same for cutscenes, 0.5 to 3.0. |
+| `TitleFOV` | The same for the title screen and its menus, 0.5 to 3.0. |
 | `FixStutter` | `on` (default): the game keeps its frame rate while it preloads the next area. `off`: as the original game. |
+
+A `[Debug]` section with `LogCameras = on` lists in the log the cameras the game draws with, once per second. It is
+only for bug reports and development, and the log keeps growing while it is on.
 
 ## Building from source
 
@@ -181,14 +195,17 @@ On other systems any i686 MinGW-w64 toolchain works. All of pirates-tweaks is in
   game already squeezes widths, and screen-space texts by (16/9)/ratio.
 - Each draw function is hooked at its entry and corrects only the callers that need it (selected by return address);
   everything else is left as the game draws it.
-- Menu: the row is drawn in the game's pause page (id 2), before its last row, and opens a page of our own appended to
-  the game's page table. That page reads the same left, right, select and back flags the game uses, so the controls are
-  the game's.
+- Menu: in the pause menu the row is drawn in the game's pause page (id 2), before its last row, and opens a page of
+  our own appended to the game's page table. That page reads the same left, right, select and back flags the game uses,
+  so the controls are the game's. The title screen menus are another system (widgets): there the mod adds a new entry
+  with the game's own functions, a copy of "Options", and it opens the same page.
+- FOV: every camera's projection is built in one place. The mod multiplies the field of view there, only for the
+  cameras that draw the 3D scene, and picks the value from two game flags: title screen and cutscene playing.
 - Stutter: while the next area is preloaded, the frame limiter changed its target to 60 fps. One byte removes that.
 - The fixes were first tested live on the running game; the mod writes the same code (`src/caves.h`, generated by
-  `tools/research/dump_caves.py`) into the empty end of the executable's code section, and a thread updates the
-  correction factors. The code is decrypted at start (SteamStub): the mod waits for the original bytes before
-  patching and patches nothing if they never match.
+  `tools/research/dump_caves.py`) into the empty end of the executable's code section, and recomputes the correction
+  factors each time the game sets its world camera. The code is decrypted at start (SteamStub): the mod waits for the
+  original bytes before patching and patches nothing if they never match.
 
 Details in [docs/RESEARCH.md](docs/RESEARCH.md).
 

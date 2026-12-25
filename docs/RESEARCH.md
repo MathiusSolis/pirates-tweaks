@@ -215,10 +215,12 @@ work): two loader threads spike every 1-2 s while the player walks, and the main
   at FOV 1.0 (`tools/research/apply_all.sh`): the cave block `0xA31400..0xA32000` byte for byte, and the 13 hook sites
   with their original and patched bytes. The live scripts remain the source of the cave code.
 - At start the mod waits until every site holds its original bytes (SteamStub), checks that the block is empty,
-  makes it writable (it also holds the factor slots), copies it, sets the hooks, and, with `FOV` != 1, points the two
-  `* 0.5` of the camera fov formula (`0x7F8D9B`, `0x7F9EB5`) to its own double at `0xA317D0`.
-- A thread recomputes the factors every 10 ms from the camera (`[0xE06F28]` aspect, `[0xE06F20]` fov), so resolution
-  changes and cutscene cameras need nothing else. The ratio is the camera's own: with the game's aspect option set to
+  makes it writable (it also holds the factor slots), copies it and sets the hooks. The FOV options are applied
+  where each camera's projection is built (7.3); the first versions changed the `* 0.5` of the gameplay camera's fov
+  formula (`0x7F8D9B`, `0x7F9EB5`) instead.
+- The factors are recomputed from the camera (`[0xE06F28]` aspect, `[0xE06F20]` fov) each time the game copies a camera
+  into the world camera (hook on `0x493BE0`, only when the destination is `0xE06EE0` and the values changed), so
+  resolution changes and cutscene cameras need nothing else. The ratio is the camera's own: with the game's aspect option set to
   16:9 the game draws 16:9 and the mod corrects nothing. Outside 16:9..32:9 the factors are neutral (logged).
 
 ## 7. Settings and in-game menu (1.1)
@@ -247,7 +249,7 @@ work): two loader threads spike every 1-2 s while the player walks, and the main
 A "Pirates Tweaks" row in the game's own pause menu opens a page of the game's menu system, so navigation, highlight,
 sounds, gamepad and mouse handling are the game's. The method is the one
 [SagaTweaks](https://github.com/rootBrz/SagaTweaks) (rootBrz, `src/menus.c`, GPL-3.0) uses for LEGO Star Wars: The
-Complete Saga. Only the pause menu: the title screen uses another, widget-based system (`.gix`), still pending.
+Complete Saga. The title screen uses another, widget-based system (`.gix`): see 7.2.
 
 **The game's menu system**
 
@@ -274,7 +276,8 @@ Complete Saga. Only the pause menu: the title screen uses another, widget-based 
   1.
 - **Our page**: id `0x406` (not used by the game), appended at entry 37 the first time it is opened, after checking
   that the table holds the pause page with its expected functions. The unused entries in the table are left alone.
-- **Page rows**: Fix stutter, Aspect ratio, Resolution, FOV (1.00 to 1.50 in steps of 0.05), Back. Its update reads
+- **Page rows**: Fix stutter, Aspect ratio, Resolution, World FOV (1.00 to 1.50), Cutscene FOV and Title screen FOV
+  (1.00 to 3.00), steps of 0.05, Back (plays the game's back sound, `[0xDFF1DC]`). Its update reads
   `+0x5C/+0x60/+0x64/+0x68`; every change applies at once and is written to the INI.
 
 **Checked bytes** (if any differs, the menu is not installed and the log says so):
@@ -289,6 +292,52 @@ Complete Saga. Only the pause menu: the title screen uses another, widget-based 
 
 **History**: the first 1.1 menu was an overlay of the mod's own, opened with a key, drawn over the game's menus and fed
 by input hooks. The native page replaced it. It called `0x535A10` without its argument too, and survived by chance.
+
+### 7.2 Title screen menu entry
+
+The front end is an "APIMenu" page flow over `.gix` widgets (`data\GUI\APIMenu.gix`, packed). Each screen holds a
+`GUIMenu` (RTTI vtable `0xBC648C`); its entries are `GUIMenuEntry` objects (vtable `0xBC5EA4`, `0xC0` bytes).
+
+- **Entry list**: intrusive linked list at menu `+0x78` (head `+0x7C`, tail `+0x80`, count `+0x84`; node `+4` prev,
+  `+8` next). Entry: name CString `+0x0C` (chars at `[+0x10]+2`), platform mask `+0x58` (`[0xE000E4]` = 5 on PC;
+  ShowControls, OnlineGame and ViewTrailer have 0, hidden), label CString `+0x78` (a localisation key), page to go to
+  `+0x80`, visual instance `+0x8C`, owned object `+0xA0`, flags `+0xA4`.
+- **Functions**: find by name `0x5ABC20` (thiscall menu, name; ret 4); alloc `0x5A5840` (cdecl size); copy constructor
+  `0x5C1420` (thiscall memory, source); set string `0x678BA0` (thiscall string, text; ret 4); insert `0x67A9D0`
+  (thiscall menu+0x78, entry, after; ret 8; after 0 = append); entry under the cursor `0x5B7370` (thiscall menu, -1);
+  child widget by name `0x5B0780` (thiscall widget, name).
+- **Events**: every GUIMenu event goes through vtable slot `0xBC649C` (`0x5C61B0`, thiscall menu, event, data; ret 8).
+  Event 5 (show) lays the entries out and creates their visuals (`0x5C4A80`): a new entry is placed, drawn and
+  navigated by the game. 0x11 is select; 0xB..0x14 are navigation and the events passed on at `0x5C2FF0`.
+- **What the mod does**: replaces the slot (keeping the previous pointer, so other mods can chain it). On event 5 of the
+  menu named `MainMenu`, if its entry is not there yet: clone "Options", clear `+0xA0` (else a double free), set the
+  name `PiratesTweaks.Menu`, the label, an empty page to go to and mask `0xFFFFFFFF`, and insert it after Options.
+  After the game's event 5 the label is a missing localisation key (" "), so the text widget `"Text"` of the entry's
+  visual gets a pointer to our string at `+0xF8`. On select of our entry it opens page `0x406` with the page system
+  (`0x5A5D30`), which the front end also draws and updates; the title menu's input is turned off with
+  `[menu+0xE4] &= ~0x600` (as at `0x660BFF`) and back on when the page closes (`(x & ~0x400) | 0x200`, as at
+  `0x670151`), and its navigation events are dropped meanwhile, or its cursor would follow ours.
+- **On the title screen only**: the rows start 0.32 screen units lower (row y at menu object `+0x98`, screen -1..1,
+  up positive; the game centres them and they covered the logo); the colour of the rows that are not selected
+  (`[0xF57704]`, `[0xDFF206]`, `[0xDFF207]`, cycled every frame by `0x40C0F0`) is set to the title menus' light blue
+  while they are drawn; the page's select/back hints (table entry `+0x19`/`+0x1A`, drawn by `0x5AE9D0`) are off.
+- **More entries**: any number of mods can add their own the same way (own entry name, looked up by name every time,
+  since the menus are rebuilt). The screen has room for a few more before the list would need scrolling.
+
+### 7.3 Field of view per kind of camera
+
+- Every camera is applied by `0x496ED0`, the only caller of the projection builder `0x495F40`. At `0x495F66` it runs
+  `fld [esi+0x40]; fmul [0xC96684]` (a constant 1.0). The mod jumps from there to a stub that picks the multiplier.
+- A global multiplier there is wrong: menus, texts and the loading screen are also drawn with cameras, and they shrank.
+  The scene cameras are told apart by who applies them (`[Debug] LogCameras` logs them): the caller of `0x496ED0`, or,
+  through the shared wrapper `0x467F90` (return `0x467FAB`), its caller. Scene: `825D8C`, `68E94C`, `498D97`, `499D44`,
+  `760399`, `49A434`, `8AD2BC`, `8B9E17`, `8B9E4C`, `689625`, `689EB4`, `693C24`. Loading screen:
+  `[[0xF6CE1C]+0x20E4] != 0`, left alone.
+- The same cameras draw the title screen, cutscenes and gameplay. Two flags found by comparing memory snapshots pick
+  the value: `[0xF7DE60] == 1` on the title screen and its menus, `[0xE59380] == 1` while a cutscene plays.
+- The gameplay camera's own formula (`0x7F8D9B`/`0x7F9EB5`) is no longer changed, or gameplay would be scaled twice.
+  After the game copies a scene camera into the world camera (`0xE06EE0`), the mod writes the multiplied fov to
+  `[0xE06F20]`, since prompts, studs and the aim marker are projected with it and the HUD factors are computed from it.
 
 ## 8. Tools
 
