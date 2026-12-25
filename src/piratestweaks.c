@@ -1371,6 +1371,48 @@ static void CompassWheelInstall(void)
     Log("Compass wheel: kept next to the character, 16:9 size");
 }
 
+/* ---------------------------------------------------------------------------------------------------------------
+ * "Find these" row (story levels: the characters or objects to find, top centre). FUN_007CDB80 draws one entry: its
+ * ring (FUN_007cc030 -> 6ce180) and the character's head (6d97b0), at x [esp+0xC], y [esp+0x10] with sizes [esp+0x14]
+ * and [esp+0x18]. The game lays the row out for the 16:9 HUD with x already divided by the screen ratio, like the
+ * character select grid, so on wide screens the entries were too high, cut at the top and on top of each other:
+ * x x Kx, y and sizes x Ky, at the function's entry (its only caller is 0x7CF249).
+ * ------------------------------------------------------------------------------------------------------------- */
+#define FIND_ENTRY_DRAW  0x007CDB80u   /* push ebp; mov ebp, esp; and esp, -16 (6 bytes) */
+
+extern void FindEntryStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".globl _FindEntryStub\n"
+    "_FindEntryStub:\n"
+    "    fld dword ptr [esp+0x0C]\n"
+    "    fmul dword ptr ds:0xA318F0\n"   /* Kx */
+    "    fstp dword ptr [esp+0x0C]\n"
+    "    fld dword ptr [esp+0x10]\n"
+    "    fmul dword ptr ds:0xA318F4\n"   /* Ky */
+    "    fstp dword ptr [esp+0x10]\n"
+    "    fld dword ptr [esp+0x14]\n"
+    "    fmul dword ptr ds:0xA318F4\n"
+    "    fstp dword ptr [esp+0x14]\n"
+    "    fld dword ptr [esp+0x18]\n"
+    "    fmul dword ptr ds:0xA318F4\n"
+    "    fstp dword ptr [esp+0x18]\n"
+    "    push ebp\n"
+    "    mov ebp, esp\n"
+    "    and esp, 0xFFFFFFF0\n"
+    "    push 0x7CDB86\n"
+    "    ret\n"
+    ".att_syntax\n");
+
+static void FindRowInstall(void)
+{
+    static const unsigned char head[6] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0};
+
+    if (memcmp((void *)FIND_ENTRY_DRAW, head, sizeof head) || !HookJmp(FIND_ENTRY_DRAW, 6, (const void *)FindEntryStub))
+        Log("\"Find these\" row: code not as expected, not fixed");
+}
+
 static int SiteIsOriginal(const struct site *s)
 {
     return !IsBadReadPtr((void *)s->addr, s->len) && !memcmp((void *)s->addr, s->orig, s->len);
@@ -1436,6 +1478,7 @@ static DWORD WINAPI Install(LPVOID unused)
     TitleMenuInstall();
     SceneFovInstall();
     CompassWheelInstall();
+    FindRowInstall();
     Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
 }

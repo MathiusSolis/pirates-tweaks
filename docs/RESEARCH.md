@@ -123,6 +123,15 @@ flag around it; with the flag set, `0x897050` keeps the game's centre (the wheel
 afterwards) and only scales radius x by Kx and radius y by Ky. The two icons in the middle (ship wheel and pointer,
 `6ce180` from `0x80D350`/`0x80D74B`) get size × Ky. Compared with a 1920x1080 capture: same size and shape.
 
+### 4.3d "Find these" row
+
+In story levels the characters or objects to find sit in a row at the top centre. `FUN_007cdb80` (only caller
+`0x7CF249`) draws one entry: its ring (`FUN_007cc030` → `6ce180`, ret `0x7CC0B4`) and the head (`6d97b0`, ret
+`0x7CDC70`) at x `[esp+0xC]`, y `[esp+0x10]`, sizes `[esp+0x14]`/`[esp+0x18]`. The game lays the row out for the 16:9 HUD
+with x already divided by the screen ratio (spacing 0.045 at 32:9, y 0.745, size 0.112). Hooked at the entry: x × Kx,
+y and sizes × Ky. Compared with a 1920x1080 capture: same size, spacing and height; it follows the FOV options like the
+rest of the HUD.
+
 ### 4.4 Hub (dock) stud counter
 
 `FUN_006eb4d0` draws the digits at x, then the coins at x ∓ (W·0.5 + gap·size), W = measured text width
