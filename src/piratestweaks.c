@@ -1413,6 +1413,47 @@ static void FindRowInstall(void)
         Log("\"Find these\" row: code not as expected, not fixed");
 }
 
+/* ---------------------------------------------------------------------------------------------------------------
+ * Dock: counters floating over an area (bottles / minikits "1/10" from 0x7E4721), drawn as text with FUN_005a8510
+ * at the position of the area's effect record. That record is corrected for the floating
+ * portraits (Kx/Ky), so the text needs the inverse, as the key under a character to buy: x and y x F_BUYKEY_X/Y.
+ * ------------------------------------------------------------------------------------------------------------- */
+#define TEXT_DRAW_3D     0x005A8510u
+static const unsigned int k_area_text_calls[] = {0x7E4721};   /* bottles */
+
+extern void AreaTextStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".globl _AreaTextStub\n"
+    "_AreaTextStub:\n"
+    "    fld dword ptr [esp+0x08]\n"
+    "    fmul dword ptr ds:0xA31FF0\n"   /* F_BUYKEY_X */
+    "    fstp dword ptr [esp+0x08]\n"
+    "    fld dword ptr [esp+0x0C]\n"
+    "    fmul dword ptr ds:0xA31FF4\n"   /* F_BUYKEY_Y */
+    "    fstp dword ptr [esp+0x0C]\n"
+    "    push 0x5A8510\n"
+    "    ret\n"
+    ".att_syntax\n");
+
+static void AreaTextInstall(void)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof k_area_text_calls / sizeof k_area_text_calls[0]; i++) {
+        unsigned int a = k_area_text_calls[i];
+        unsigned char code[5] = {0xE8};
+        int rel = (int)((uintptr_t)AreaTextStub - (a + 5));
+        if (*(unsigned char *)a != 0xE8 || a + 5 + *(int *)(a + 1) != TEXT_DRAW_3D) {
+            Log("Dock area counters: code not as expected at 0x%X, not fixed", a);
+            continue;
+        }
+        memcpy(code + 1, &rel, 4);
+        Write(a, code, 5);
+    }
+}
+
 static int SiteIsOriginal(const struct site *s)
 {
     return !IsBadReadPtr((void *)s->addr, s->len) && !memcmp((void *)s->addr, s->orig, s->len);
@@ -1479,6 +1520,7 @@ static DWORD WINAPI Install(LPVOID unused)
     SceneFovInstall();
     CompassWheelInstall();
     FindRowInstall();
+    AreaTextInstall();
     Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
 }

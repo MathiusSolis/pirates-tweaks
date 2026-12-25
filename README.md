@@ -27,6 +27,7 @@ Tested by the author at 3840x1080 (32:9), 2560x1080 (21:9) and 1920x1080 (16:9).
 | 100% stud bar cut at the top | Visible, centred |
 | Character select (dock, free play) and the story mode character wheel: icons too large and overlapping, animations jumping | Laid out as at 16:9, smooth animations |
 | Story levels, "find these characters/objects" row at the top: too high, cut at the top and overlapping | As at 16:9 |
+| Dock, counter over the bottles (minikits) area: drifted towards the centre as the character got closer | Fixed over the bottles |
 | Jack's compass: the wheel to choose what to search for ended far to the side of the character and flattened | Next to the character, round, as at 16:9 |
 | Floating portraits (character to buy, the donkey's carrot) follow the player instead of staying over their object | Fixed over their object |
 | Auto-aim: cursor and target out of step | The target locks as in the original game |
@@ -65,8 +66,6 @@ These problems still happen and will be fixed later:
 
 - At the end of a chapter, the stud/coin results screen is drawn as it is without the mod: too large, with a broken
   layout.
-- In the dock, the text of the bottles (minikits) area does not stay in place: it drifts towards the centre as the
-  character gets closer. It is the same thing that used to happen with the key prompt for buying a character.
 - The same happens in the dock with the gold bricks counter (for example "4/20", in the beach area): it moves towards
   the centre as the character gets closer.
 - In the dock, the seagulls standing on the posts shift when the field of view (FOV) changes: they move away from the
