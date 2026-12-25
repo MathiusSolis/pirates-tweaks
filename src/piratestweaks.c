@@ -435,6 +435,7 @@ static void SetAspectOverride(float ratio)
  * ------------------------------------------------------------------------------------------------------------- */
 #define PAGE_TABLE       0x00DFF220u
 #define PAGE_COUNT       0x00DFF1D0u
+#define MENU_DEPTH       0x00DFF1C8u   /* number of open pages */
 #define PAGE_CAPACITY    128
 #define OUR_PAGE_ID      0x406         /* not used by the game */
 #define PAUSE_PAGE_ID    2
@@ -736,15 +737,50 @@ static void PlaySound_(unsigned int which)
     *(volatile int *)SOUND_PENDING = *(volatile int *)which;
 }
 
+static void FrontEndPageClosed(void);
+
 static void ClosePage(void)
 {
     ((void (__cdecl *)(void))MENU_POP)();
+    FrontEndPageClosed();
 }
+
+static int g_fe_open;   /* our page was opened from the title screen menu */
+#define IN_FRONTEND     0x00F7DE60u   /* 1 on the title screen and main menu, 0 in the hub and levels */
+#define ROW_COLOUR_R    0x00F57704u   /* colour of the rows that are not selected, set each frame by 0x40C0F0 */
+#define ROW_COLOUR_G    0x00DFF206u
+#define ROW_COLOUR_B    0x00DFF207u
+#define TITLE_ROW_R     0x3C          /* the title screen menus' light blue, measured on screen */
+#define TITLE_ROW_G     0xBC
+#define TITLE_ROW_B     0xFF
+#define TITLE_PAGE_DROP 0.32f         /* screen units (the screen is 2 high): below the logo on the title screen */
 
 static int __cdecl GAME_CALL PageDraw(int menu)
 {
     char text[96];
     int row;
+
+    if (g_fe_open == 1) { Log("Title menu: our page is drawn"); g_fe_open = 2; }
+    /* The game centres the rows on the screen (y of the first row at +0x98, screen units -1..1, up positive): right
+     * for the pause menu, but on the title screen that covers the game's logo, so there they start below it. */
+    if (*(volatile int *)IN_FRONTEND == 1) {
+        unsigned char r = *(volatile unsigned char *)ROW_COLOUR_R, g = *(volatile unsigned char *)ROW_COLOUR_G,
+                      b = *(volatile unsigned char *)ROW_COLOUR_B;
+        *(float *)(menu + 0x98) -= TITLE_PAGE_DROP;
+        /* The game cycles the colour of the rows that are not selected (0x40C0F0, every frame). The title screen
+         * menus have a fixed light blue: use it while our rows are drawn there. */
+        *(volatile unsigned char *)ROW_COLOUR_R = TITLE_ROW_R;
+        *(volatile unsigned char *)ROW_COLOUR_G = TITLE_ROW_G;
+        *(volatile unsigned char *)ROW_COLOUR_B = TITLE_ROW_B;
+        for (row = 0; row < ROW_COUNT; row++) {
+            RowText(row, text, sizeof text);
+            DrawRow(menu, text);
+        }
+        *(volatile unsigned char *)ROW_COLOUR_R = r;
+        *(volatile unsigned char *)ROW_COLOUR_G = g;
+        *(volatile unsigned char *)ROW_COLOUR_B = b;
+        return 0;
+    }
 
     for (row = 0; row < ROW_COUNT; row++) {
         RowText(row, text, sizeof text);
@@ -755,7 +791,10 @@ static int __cdecl GAME_CALL PageDraw(int menu)
 
 static int __cdecl GAME_CALL PageUpdate(int menu)
 {
+    static int logged;
     int row = MENU_FIELD(menu, MENU_ROW_NOW);
+
+    if (g_fe_open && !logged) { Log("Title menu: our page is updated"); logged = 1; }
     int select = MENU_FIELD(menu, MENU_SELECT);
     int step = MENU_FIELD(menu, MENU_RIGHT) || select ? 1 : MENU_FIELD(menu, MENU_LEFT) ? -1 : 0;
 
@@ -764,7 +803,7 @@ static int __cdecl GAME_CALL PageUpdate(int menu)
         ClosePage();
     } else if (row == ROW_BACK) {
         if (select) {
-            PlaySound_(SOUND_SELECT);
+            PlaySound_(SOUND_CANCEL);   /* the game's "back" sound, as for the back button */
             ClosePage();
         }
     } else if (row >= 0 && row < ROW_BACK && step) {
@@ -799,6 +838,18 @@ static int RegisterPage(void)
     *(volatile int *)PAGE_COUNT = n + 1;
     Log("Menu: page added to the game's menu table (entry %d)", n);
     return 1;
+}
+
+/* The page's "select" and "back" button hints (table entry +0x19/+0x1A, drawn bottom right by 0x5AE9D0): shown in the
+ * pause menu like the game's own pages, hidden on the title screen, whose menus show their own hint. */
+static void SetPageHints(int on)
+{
+    struct page *t = (struct page *)PAGE_TABLE;
+    int n = *(volatile int *)PAGE_COUNT, i;
+
+    for (i = 0; i < n && i < PAGE_CAPACITY; i++)
+        if (t[i].id == OUR_PAGE_ID)
+            t[i].hint1 = t[i].hint2 = (unsigned char)on;
 }
 
 /* from PauseDrawStub, just before the pause page's last row */
@@ -843,6 +894,7 @@ static int __cdecl GAME_CALL PauseUpdate(int menu)
     if (row == g_pause_row) {
         if (MENU_FIELD(menu, MENU_SELECT) && !MENU_FIELD(menu, MENU_BACK)) {
             if (RegisterPage()) {
+                SetPageHints(1);
                 PlaySound_(SOUND_SELECT);
                 ((void (__cdecl *)(int, int, int))MENU_PUSH)(OUR_PAGE_ID, 0, -1);
             } else
@@ -894,6 +946,147 @@ static void MenuInstall(void)
 }
 
 /* ---------------------------------------------------------------------------------------------------------------
+ * Title screen menu entry. The front end does not use the page system: its screens are GUIMenu widgets built from
+ * .gix data. Every GUIMenu event goes through one vtable slot (0xBC649C -> 0x5C61B0, thiscall(menu, event, data),
+ * ret 8), so one hook covers every front-end menu. On event 5 (show) the game lays the entries out; before that we
+ * clone the "Options" entry of the "MainMenu" menu with the game's own copy constructor and append it, so the game
+ * places, draws and navigates it like its own. Any number of mods can add entries this way: each chains the slot,
+ * uses its own entry name and looks it up by name (the menus are rebuilt, so no pointers are kept). See docs/MENUS.md.
+ * ------------------------------------------------------------------------------------------------------------- */
+#define GUIMENU_EVENT_SLOT 0x00BC649Cu   /* GUIMenu vtable slot: event handler */
+#define GUIMENU_EVENT      0x005C61B0u
+#define GUI_FIND_ENTRY     0x005ABC20u   /* thiscall(menu, name) -> entry or 0, ret 4 */
+#define GUI_ALLOC          0x005A5840u   /* cdecl(size) */
+#define GUI_ENTRY_COPY     0x005C1420u   /* thiscall(memory, source entry): copy constructor */
+#define GUI_SET_STRING     0x00678BA0u   /* thiscall(string, text), ret 4 */
+#define GUI_LIST_ADD       0x0067A9D0u   /* thiscall(menu + 0x78, entry, after), ret 8: after 0 = append */
+#define GUI_CUR_ENTRY      0x005B7370u   /* thiscall(menu, -1) -> entry under the cursor, ret 4 */
+#define GUI_FIND_WIDGET    0x005B0780u   /* thiscall(widget, name) -> child widget, ret 4 */
+#define GUI_EV_SHOW        5
+#define GUI_EV_SELECT      0x11
+#define OUR_ENTRY_NAME     "PiratesTweaks.Menu"
+#define OUR_ENTRY_LABEL    "Pirates Tweaks"
+
+typedef int (__thiscall *gui_event_fn)(void *menu, int event, int data);
+static gui_event_fn g_gui_event_prev;
+static unsigned int g_fe_menu;
+   /* GUIMenu whose input we turned off while our page is open */
+
+static const char *GuiName(unsigned int obj)   /* CString at +0xC: chars at [+0x10] + 2 */
+{
+    unsigned int p = *(unsigned int *)(obj + 0x10);
+    return p ? (const char *)(p + 2) : "";
+}
+
+static unsigned int GuiFind(unsigned int menu, const char *name)
+{
+    return ((unsigned int (__thiscall *)(unsigned int, const char *))GUI_FIND_ENTRY)(menu, name);
+}
+
+static void GuiSetString(unsigned int str, const char *text)
+{
+    ((void (__thiscall *)(unsigned int, const char *))GUI_SET_STRING)(str, text);
+}
+
+static void AddTitleEntry(unsigned int menu)
+{
+    unsigned int src = GuiFind(menu, "Options"), e;
+
+    if (!src || GuiFind(menu, OUR_ENTRY_NAME))
+        return;
+    e = ((unsigned int (__cdecl *)(int))GUI_ALLOC)(0xC0);
+    if (!e)
+        return;
+    ((void (__thiscall *)(unsigned int, unsigned int))GUI_ENTRY_COPY)(e, src);
+    *(unsigned int *)(e + 0xA0) = 0;   /* owned object: shallow-copied by the copy, freed by the destructor */
+    GuiSetString(e + 0x0C, OUR_ENTRY_NAME);
+    GuiSetString(e + 0x78, OUR_ENTRY_LABEL);
+    GuiSetString(e + 0x80, "");        /* page to go to on select: none, we handle it */
+    *(unsigned int *)(e + 0x58) = 0xFFFFFFFFu;   /* every platform */
+    ((void (__thiscall *)(unsigned int, unsigned int, unsigned int))GUI_LIST_ADD)(menu + 0x78, e, src);
+    Log("Title menu: entry added (menu %08X, entry %08X)", menu, e);
+}
+
+/* After the layout: the label is a localisation key, and ours is not in the game's tables (it would show " "). */
+static void SetTitleEntryText(unsigned int menu)
+{
+    static const char label[] = OUR_ENTRY_LABEL;
+    unsigned int e = GuiFind(menu, OUR_ENTRY_NAME), vis, text;
+
+    if (!e || !(vis = *(unsigned int *)(e + 0x8C)))
+        return;
+    text = ((unsigned int (__thiscall *)(unsigned int, const char *))GUI_FIND_WIDGET)(vis, "Text");
+    if (text)
+        *(const char **)(text + 0xF8) = label;
+    else
+        Log("Title menu: text widget of our entry not found");
+}
+
+static void FrontEndPageClosed(void)
+{
+    if (g_fe_menu && *(volatile int *)MENU_DEPTH == 0) {
+        unsigned int *f = (unsigned int *)(g_fe_menu + 0xE4);
+        *f = (*f & ~0x400u) | 0x200u;   /* input back on, as the game does at 0x670151 */
+        g_fe_menu = 0;
+        g_fe_open = 0;
+        Log("Title menu: our page closed, menu input back on");
+    }
+}
+
+static int __thiscall GAME_CALL GuiMenuEvent(void *menu_, int event, int data)
+{
+    unsigned int menu = (unsigned int)menu_;
+    int main = (event == GUI_EV_SHOW || event == GUI_EV_SELECT) && !strcmp(GuiName(menu), "MainMenu"), r;
+
+    /* While our page is open the title menu keeps receiving the navigation events (0xB..0x14: up/down/left/right and
+     * the others the game passes on at 0x5C2FF0), so its cursor would follow ours: they stop here. */
+    if (g_fe_menu && menu == g_fe_menu && event >= 0x0B && event <= 0x14)
+        return 1;
+    if (main && event == GUI_EV_SHOW)
+        AddTitleEntry(menu);
+    if (main && event == GUI_EV_SELECT) {
+        unsigned int cur = ((unsigned int (__thiscall *)(unsigned int, int))GUI_CUR_ENTRY)(menu, -1);
+        if (cur && !strcmp(GuiName(cur), OUR_ENTRY_NAME)) {
+            Log("Title menu: our entry selected");
+            if (RegisterPage()) {
+                SetPageHints(0);
+                *(unsigned int *)(menu + 0xE4) &= ~0x600u;   /* the title menu stops taking input, as at 0x660BFF */
+                g_fe_menu = menu;
+                g_fe_open = 1;
+                PlaySound_(SOUND_SELECT);
+                ((void (__cdecl *)(int, int, int))MENU_PUSH)(OUR_PAGE_ID, 0, -1);
+            } else
+                Log("Menu: the game's page table is not as expected, page not opened");
+            /* the game's own select handling plays the title menu's select sound; for an entry it does not know
+             * (and with no page to go to) it does nothing else */
+        }
+    }
+    r = g_gui_event_prev(menu_, event, data);
+    if (main && event == GUI_EV_SHOW)
+        SetTitleEntryText(menu);
+    return r;
+}
+
+static void TitleMenuInstall(void)
+{
+    unsigned int prev = *(volatile unsigned int *)GUIMENU_EVENT_SLOT;
+    void *ours = (void *)GuiMenuEvent;
+    static const unsigned char head[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0};
+
+    if (prev != GUIMENU_EVENT || memcmp((void *)GUIMENU_EVENT, head, sizeof head)) {
+        /* another mod chained it first: keep its handler as the one to call */
+        if (IsBadReadPtr((void *)prev, 1)) {
+            Log("Title menu: menu code not as expected, no entry on the title screen");
+            return;
+        }
+        Log("Title menu: menu event handler already hooked (%08X), chaining it", prev);
+    }
+    g_gui_event_prev = (gui_event_fn)prev;
+    if (Write(GUIMENU_EVENT_SLOT, &ours, 4))
+        Log("Title menu: \"" OUR_ENTRY_LABEL "\" entry added to the title screen menu");
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
  * FOV for every scene camera (title screen, cutscenes, gameplay). Every camera is applied by 0x496ED0, the only
  * caller of 0x495F40, which builds the projection; at 0x495F66 it loads the fov and multiplies it by a constant 1.0
  * (esi = camera, ebp = the builder's frame). The hook replaces that 1.0 by the FOV multiplier for the cameras that
@@ -905,7 +1098,6 @@ static void MenuInstall(void)
 #define BEGIN_CAM_RET   0x00467FABu   /* return address inside 0x467F90(camera, flag), a shared "apply camera" */
 #define GAME_OBJECT     0x00F6CE1Cu   /* +0x20E4: loading screen object, non-zero while it shows */
 #define IN_CUTSCENE     0x00E59380u   /* 1 while a cutscene plays, 0 in gameplay (found by memory diff) */
-#define IN_FRONTEND     0x00F7DE60u   /* 1 on the title screen and main menu, 0 in the hub and levels */
 #define CAM_SEEN_MAX    256
 
 /* Scene cameras: the caller of 0x496ED0, or the caller of 0x467F90 when the camera comes through it. The first seven
@@ -1149,6 +1341,7 @@ static DWORD WINAPI Install(LPVOID unused)
     if (!g_fix_stutter)
         Log("Stutter fix off (FixStutter = off)");
     MenuInstall();
+    TitleMenuInstall();
     SceneFovInstall();
     Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
