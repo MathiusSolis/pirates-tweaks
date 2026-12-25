@@ -57,9 +57,9 @@ up.
 With pirates-tweaks the limiter keeps its target while loading. Loading works just the same; the game simply no longer
 slows down meanwhile.
 
-## Known issues
+## Still to fix
 
-These problems are still open on wide screens and will be fixed later:
+These problems still happen and will be fixed later:
 
 - At the end of a chapter, the stud/coin results screen is drawn as it is without the mod: too large, with a broken
   layout.
@@ -70,6 +70,8 @@ These problems are still open on wide screens and will be fixed later:
   character gets closer. It is the same thing that used to happen with the key prompt for buying a character.
 - The same happens in the dock with the gold bricks counter (for example "4/20", in the beach area): it moves towards
   the centre as the character gets closer.
+- In the dock, the seagulls standing on the posts shift when the field of view (FOV) changes: they move away from the
+  post they stand on.
 
 **Planned:** an option to choose how far towards the screen edges the HUD groups go (portraits, hearts, counters). On
 very wide screens they sit far apart, and some players prefer them closer to the centre.

@@ -57,9 +57,9 @@ subir.
 Con pirates-tweaks el limitador mantiene su objetivo durante las cargas. La carga sigue igual; solo que el juego ya no
 se frena mientras tanto.
 
-## Problemas conocidos
+## Problemas por resolver
 
-Estos problemas siguen abiertos en pantallas panorámicas y se corregirán más adelante:
+Estos problemas todavía ocurren y se corregirán más adelante:
 
 - Al final de un capítulo, la pantalla de resultados de piezas/monedas se dibuja como sin el mod: demasiado grande y
   con la distribución rota.
@@ -70,6 +70,8 @@ Estos problemas siguen abiertos en pantallas panorámicas y se corregirán más 
   a medida que el personaje se acerca. Es lo mismo que pasaba antes con la tecla para comprar un personaje.
 - En el muelle pasa lo mismo con el contador de los bloques dorados (por ejemplo "4/20", en la zona de la playa): se
   va centrando a medida que el personaje se acerca.
+- En el muelle, las gaviotas paradas en los postes se desplazan al cambiar el campo de visión (FOV): se mueven fuera
+  del poste en el que están.
 
 **Planeado:** una opción para elegir qué tan cerca de los bordes de la pantalla quedan los grupos del HUD (retratos,
 corazones, contadores). En pantallas muy anchas quedan muy separados, y hay quienes los prefieren más al centro.
