@@ -32,9 +32,6 @@
 /* Game data */
 #define CAM_FOV        0x00E06F20u  /* world camera vertical field of view (radians), live */
 #define CAM_ASPECT     0x00E06F28u  /* world camera aspect = 1 / screen ratio as the game uses it */
-#define FOV_MUL_SITE1  0x007F8D9Bu  /* fmul qword [0xA727B0] (0.5) in the gameplay camera fov formula */
-#define FOV_MUL_SITE2  0x007F9EB5u
-#define GAME_HALF      0x00A727B0u  /* the game's double 0.5 */
 #define CAM_APPLY      0x00493BE0u  /* FUN_00493be0: copy a camera (ecx) into another ([esp+4]) */
 #define WORLD_CAMERA   0x00E06EE0u  /* destination of the world camera (fov at +0x40, aspect at +0x48) */
 #define RATIO_GETTER   0x00416980u  /* screen ratio used by the whole game */
@@ -48,7 +45,6 @@
 #define F_AIM_X        0xA317C0u    /* auto-aim marker record: Kx */
 #define F_AIM_Y        0xA317C4u    /* auto-aim marker record: Ky */
 #define F_PROMPT       0xA317C8u    /* button prompts: 1 (they follow the camera) */
-#define F_FOV_HALF     0xA317D0u    /* double: 0.5 * FOV multiplier */
 #define F_KX           0xA318F0u    /* flying effects (studs...): Kx */
 #define F_KY           0xA318F4u    /* flying effects: Ky */
 #define F_SHIFT        0xA319ECu    /* HUD corner groups: outward shift, camera units */
@@ -75,14 +71,34 @@ static int g_fix_stutter = 1;   /* FixStutter: frame limiter fix (0x477904 je ->
 static int g_ws_state = -1;   /* last state logged: 0 nothing to fix, 1 on, 2 not supported */
 static float g_ratio_override; /* AspectRatio from the INI (0 = auto) */
 static float g_last_aspect, g_last_fov;
+static int g_log_cameras;   /* [Debug] LogCameras */
+static int g_scene_fov_on;  /* projection hook installed: the FOV multiplier is applied to the scene cameras */
+static int SceneCamScaled(const float *cam);
+static void Log(const char *fmt, ...);
 
 static void UpdateFactors(float aspect, float fov);
 static void SyncResolutionToIni(void);
 
-/* Called by CamStub whenever the game applies a camera to the world camera (0xE06EE0): recompute only on change. */
+/* Called by CamStub after the game copies a camera into the world camera (0xE06EE0). The FOV multiplier is applied
+ * when the projection is built (CamFovStub), so the copy holds the game's own fov: for a scene camera the world
+ * camera gets the multiplied one too, since the game projects prompts, studs and the aim marker with it. Then the
+ * factors are recomputed, only on change. */
 void __cdecl OnCamera(const float *src)
 {
     float fov = src[0x40 / 4], aspect = src[0x48 / 4];
+
+    if (g_log_cameras) {   /* debug: is the world camera recognised as a scene camera? */
+        static const float *last_src;
+        static int last_scene = -1;
+        int scene = SceneCamScaled(src);
+        if (src != last_src || scene != last_scene)
+            Log("world camera from %p: %s", (const void *)src, scene ? "scene camera" : "not a scene camera");
+        last_src = src, last_scene = scene;
+    }
+    if (g_fov_mul != 1.0 && SceneCamScaled(src)) {
+        fov = (float)(fov * g_fov_mul);
+        *(volatile float *)CAM_FOV = fov;
+    }
 
     if (fov == g_last_fov && aspect == g_last_aspect)
         return;
@@ -231,6 +247,8 @@ static void ReadIni(const char *ini)
     GetPrivateProfileStringA("PiratesTweaks", "Resolution", "auto", buf, sizeof buf, ini);
     if (sscanf(buf, "%dx%d", &g_res_w, &g_res_h) != 2 && sscanf(buf, "%dX%d", &g_res_w, &g_res_h) != 2)
         g_res_w = g_res_h = 0;
+    GetPrivateProfileStringA("Debug", "LogCameras", "off", buf, sizeof buf, ini);
+    g_log_cameras = buf[0] == '1' || !_strnicmp(buf, "on", 2) || !_strnicmp(buf, "yes", 3) || !_strnicmp(buf, "true", 4);
 }
 
 /* Resolution: the game reads ScreenWidth/ScreenHeight from %APPDATA%\DisneyInteractiveStudios\LEGOPirates\
@@ -330,7 +348,8 @@ static void ApplyStartupConfig(void)
     Log("Resolution: %dx%d (%s), desktop %dx%d", g_run_w, g_run_h, g_res_w ? "INI" : "game setting", dw, dh);
 }
 
-/* Hook at CAM_APPLY: when the destination is the world camera, OnCamera(source); then the displaced prologue. */
+/* Hook at CAM_APPLY (thiscall: ecx = source, [esp+4] = destination, ret 4). For the world camera: run the copy,
+ * then OnCamera(source). Otherwise straight to the displaced prologue. */
 extern void CamStub(void);
 __asm__(
     ".intel_syntax noprefix\n"
@@ -338,13 +357,18 @@ __asm__(
     ".globl _CamStub\n"
     "_CamStub:\n"
     "    cmp dword ptr [esp+4], 0xE06EE0\n"
-    "    jne 1f\n"
+    "    jne 2f\n"
+    "    push ecx\n"
+    "    push 0xE06EE0\n"
+    "    call 2f\n"
+    "    pop ecx\n"
     "    pushad\n"
     "    push ecx\n"
     "    call _OnCamera\n"
     "    add esp, 4\n"
     "    popad\n"
-    "1:  push ebp\n"
+    "    ret 4\n"
+    "2:  push ebp\n"
     "    mov ebp, esp\n"
     "    and esp, 0xFFFFFFF0\n"
     "    push 0x493BE6\n"
@@ -616,7 +640,7 @@ static void StepFov(int step)
     if (n < 0 || n >= FOV_STEPS)    /* past an end: wrap */
         n = step > 0 ? 0 : FOV_STEPS - 1;
     g_fov_mul = FOV_MIN + n * FOV_STEP;
-    *(volatile double *)F_FOV_HALF = 0.5 * g_fov_mul;
+    g_last_fov = -1.0f;   /* the next camera copy recomputes the HUD factors with the new value */
     snprintf(buf, sizeof buf, "%.2f", g_fov_mul);
     Save("FOV", buf);
 }
@@ -840,6 +864,183 @@ static void MenuInstall(void)
         Log("Menu: could not patch the pause menu");
 }
 
+/* ---------------------------------------------------------------------------------------------------------------
+ * FOV for every scene camera (title screen, cutscenes, gameplay). Every camera is applied by 0x496ED0, the only
+ * caller of 0x495F40, which builds the projection; at 0x495F66 it loads the fov and multiplies it by a constant 1.0
+ * (esi = camera, ebp = the builder's frame). The hook replaces that 1.0 by the FOV multiplier for the cameras that
+ * draw the 3D scene, found by who applies them (docs/RESEARCH.md): the menus and texts are also drawn with cameras
+ * and keep their size, and the loading screen is left alone.
+ * [Debug] LogCameras also logs which cameras go through there, once per second (diagnostic only).
+ * ------------------------------------------------------------------------------------------------------------- */
+#define PROJ_FOV_LOAD   0x00495F66u   /* fld dword [esi+0x40]; fmul dword [0xC96684] (9 bytes) */
+#define BEGIN_CAM_RET   0x00467FABu   /* return address inside 0x467F90(camera, flag), a shared "apply camera" */
+#define GAME_OBJECT     0x00F6CE1Cu   /* +0x20E4: loading screen object, non-zero while it shows */
+#define CAM_SEEN_MAX    256
+
+/* Scene cameras: the caller of 0x496ED0, or the caller of 0x467F90 when the camera comes through it. The first seven
+ * draw the title screen scene (tested one by one); all of them draw gameplay and cutscenes. */
+static const unsigned int k_scene_cams[] = {
+    0x825D8C, 0x68E94C, 0x498D97, 0x499D44, 0x760399, 0x49A434, 0x8AD2BC,
+    0x8B9E17, 0x8B9E4C, 0x689625, 0x689EB4, 0x693C24,
+};
+
+float g_cam_mul_now = 1.0f;          /* read by CamFovStub instead of the game's constant 1.0 */
+static const float *volatile g_scaled_cams[8];   /* last scene cameras that got the multiplier */
+static volatile LONG g_scaled_next;
+
+static int SceneCamScaled(const float *cam)
+{
+    int i;
+
+    for (i = 0; i < 8; i++)
+        if (g_scaled_cams[i] == cam)
+            return 1;
+    return 0;
+}
+
+struct cam_seen {
+    unsigned int caller, parent;      /* who called 0x496ED0; who called 0x467F90 (0 if not through it) */
+    int fov100, aspect100, f44_100, loading;
+    const float *cam;                 /* last camera object with this combination */
+    float v[5];                       /* +0x40 .. +0x50 when first seen */
+    int arg;                          /* argument of 0x496ED0 when first seen */
+    volatile LONG count;              /* calls since the last report */
+};
+
+static struct cam_seen g_cams[CAM_SEEN_MAX];
+static volatile LONG g_cam_n, g_cam_lock, g_cam_missed;
+
+static void LogCameraUse(const float *cam, unsigned int caller, unsigned int parent, int loading, unsigned int arg)
+{
+    int fov100 = (int)(cam[0x40 / 4] * 100.0f + 0.5f), aspect100 = (int)(cam[0x48 / 4] * 100.0f + 0.5f);
+    int f44_100 = (int)(cam[0x44 / 4] * 100.0f + 0.5f), i, n;
+    struct cam_seen *c;
+
+    if (InterlockedExchange(&g_cam_lock, 1)) {
+        InterlockedIncrement(&g_cam_missed);
+        return;
+    }
+    n = g_cam_n;
+    for (i = 0; i < n; i++) {
+        c = &g_cams[i];
+        if (c->caller == caller && c->parent == parent && c->fov100 == fov100 && c->aspect100 == aspect100 &&
+            c->f44_100 == f44_100 && c->loading == loading)
+            break;
+    }
+    if (i == n) {
+        if (n == CAM_SEEN_MAX) {
+            InterlockedIncrement(&g_cam_missed);
+            InterlockedExchange(&g_cam_lock, 0);
+            return;
+        }
+        c = &g_cams[i];   /* i == n */
+        c->caller = caller, c->parent = parent, c->loading = loading;
+        c->fov100 = fov100, c->aspect100 = aspect100, c->f44_100 = f44_100;
+        for (n = 0; n < 5; n++)
+            c->v[n] = cam[0x40 / 4 + n];
+        c->arg = arg & 0xFF;
+        c->count = 0;
+    }
+    c = &g_cams[i];
+    c->cam = cam;
+    InterlockedIncrement(&c->count);
+    if (i == g_cam_n)
+        InterlockedIncrement(&g_cam_n);   /* publish the new entry once it is complete */
+    InterlockedExchange(&g_cam_lock, 0);
+}
+
+/* from CamFovStub: cam = esi, frame = ebp of 0x495F40. frame[3] is 0x496ED0's return address, frame[4] its argument;
+ * through 0x467F90, frame[7] is that function's return address. */
+void __cdecl __attribute__((force_align_arg_pointer)) OnCameraUse(const float *cam, const unsigned int *frame)
+{
+    unsigned int caller = frame[3], parent = caller == BEGIN_CAM_RET ? frame[7] : 0, who = parent ? parent : caller;
+    unsigned int game = *(volatile unsigned int *)GAME_OBJECT;
+    int loading = game && *(volatile unsigned int *)(game + 0x20E4) != 0;
+    size_t i;
+
+    g_cam_mul_now = 1.0f;
+    if (!loading)
+        for (i = 0; i < sizeof k_scene_cams / sizeof k_scene_cams[0]; i++)
+            if (k_scene_cams[i] == who) {
+                g_cam_mul_now = (float)g_fov_mul;
+                if (!SceneCamScaled(cam))
+                    g_scaled_cams[InterlockedIncrement(&g_scaled_next) & 7] = cam;
+                break;
+            }
+    if (g_log_cameras)
+        LogCameraUse(cam, caller, parent, loading, frame[4]);
+}
+
+static DWORD WINAPI CamLogThread(LPVOID unused)
+{
+    int shown = 0, i, n;
+    unsigned int second;
+    (void)unused;
+
+    for (second = 1;; second++) {
+        Sleep(1000);
+        n = g_cam_n;
+        for (; shown < n; shown++) {
+            const struct cam_seen *c = &g_cams[shown];
+            Log("cam new #%d caller=%06X parent=%06X loading=%d arg=%d ptr=%p fov=%.5f +44=%.5f aspect=%.5f "
+                "+4C=%.5f +50=%.5f", shown, c->caller, c->parent, c->loading, c->arg, (const void *)c->cam,
+                c->v[0], c->v[1], c->v[2], c->v[3], c->v[4]);
+        }
+        for (i = 0; i < n; i++) {
+            long count = InterlockedExchange(&g_cams[i].count, 0);
+            if (count)
+                Log("cam t=%u #%d x%ld ptr=%p", second, i, count, (const void *)g_cams[i].cam);
+        }
+        if (g_cam_missed)
+            Log("cam t=%u missed %ld calls (table full or busy)", second, (long)InterlockedExchange(&g_cam_missed, 0));
+    }
+    return 0;   /* not reached */
+}
+
+/* Saves flags, registers and the whole FPU state around OnCameraUse, then the displaced fld/fmul. */
+extern void CamFovStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".globl _CamFovStub\n"
+    "_CamFovStub:\n"
+    "    pushfd\n"
+    "    pushad\n"
+    "    sub esp, 108\n"
+    "    fnsave [esp]\n"
+    "    cld\n"
+    "    push ebp\n"
+    "    push esi\n"
+    "    call _OnCameraUse\n"
+    "    add esp, 8\n"
+    "    frstor [esp]\n"
+    "    add esp, 108\n"
+    "    popad\n"
+    "    popfd\n"
+    "    fld dword ptr [esi+0x40]\n"
+    "    fmul dword ptr [_g_cam_mul_now]\n"
+    "    push 0x495F6F\n"
+    "    ret\n"
+    ".att_syntax\n");
+
+static void SceneFovInstall(void)
+{
+    static const unsigned char orig[9] = {0xD9, 0x46, 0x40, 0xD8, 0x0D, 0x84, 0x66, 0xC9, 0x00};
+
+    if (memcmp((void *)PROJ_FOV_LOAD, orig, sizeof orig) || !HookJmp(PROJ_FOV_LOAD, sizeof orig,
+                                                                     (const void *)CamFovStub)) {
+        Log("Camera code not as expected at 0x%X, FOV option off", PROJ_FOV_LOAD);
+        return;
+    }
+    g_scene_fov_on = 1;
+    if (g_fov_mul != 1.0)
+        Log("Camera field of view x%.2f (gameplay, cutscenes and title screen)", g_fov_mul);
+    if (g_log_cameras) {
+        CloseHandle(CreateThread(NULL, 0, CamLogThread, NULL, 0, NULL));
+        Log("LogCameras: camera log on (debug)");
+    }
+}
+
 static int SiteIsOriginal(const struct site *s)
 {
     return !IsBadReadPtr((void *)s->addr, s->len) && !memcmp((void *)s->addr, s->orig, s->len);
@@ -877,7 +1078,6 @@ static DWORD WINAPI Install(LPVOID unused)
         return 0;
     }
     memcpy((void *)CAVE_LO, k_cave, sizeof k_cave);
-    *(volatile double *)F_FOV_HALF = 0.5 * g_fov_mul;
     SetF(F_PROMPT, 1); SetF(F_TEXT_SIZE, 1); SetF(F_TEXT_Y, 1);
     SetF(F_PROMPT_ICON, 1); SetF(F_PROMPT_ICON + 4, 1);
     Neutral();
@@ -890,22 +1090,6 @@ static DWORD WINAPI Install(LPVOID unused)
             return 0;
         }
 
-    {   /* camera fov formula: both "* 0.5" read our double 0.5 * FOV (also changed by the menu) */
-        static const unsigned char fmul_m64[2] = {0xDC, 0x0D};
-        unsigned int target = F_FOV_HALF;
-        unsigned int fsite[2] = {FOV_MUL_SITE1, FOV_MUL_SITE2};
-        for (i = 0; i < 2; i++)
-            if (memcmp((void *)fsite[i], fmul_m64, 2) || *(unsigned int *)(fsite[i] + 2) != GAME_HALF)
-                break;
-        if (i < 2)
-            Log("Camera code not as expected at 0x%X, FOV option off", fsite[i]);
-        else {
-            Write(fsite[0] + 2, &target, 4);
-            Write(fsite[1] + 2, &target, 4);
-            if (g_fov_mul != 1.0)
-                Log("Camera field of view x%.2f", g_fov_mul);
-        }
-    }
     SetAspectOverride(g_ratio_override);
     {   /* factors follow the camera: recomputed when the world camera changes (no polling) */
         static const unsigned char orig[6] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0};
@@ -919,6 +1103,7 @@ static DWORD WINAPI Install(LPVOID unused)
     if (!g_fix_stutter)
         Log("Stutter fix off (FixStutter = off)");
     MenuInstall();
+    SceneFovInstall();
     Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
 }
