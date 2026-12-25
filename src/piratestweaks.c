@@ -6,8 +6,8 @@
  * or misplaced. Stutter: the frame limiter dropped to 60 fps while an area was being preloaded. Option: camera field
  * of view multiplier (zoom out).
  *
- * In-game menu "Pirates Tweaks" (F1 on the title screen and in the pause menu): FOV, aspect ratio and resolution,
- * saved to the INI. See the MENU section below.
+ * Native pause-menu entry "Pirates Tweaks": a page of the game's own menu system with the stutter fix, aspect
+ * ratio, resolution and FOV, saved to the INI. See the MENU section below.
  *
  * How it is built: every fix was first tested live on the running game (the Python scripts in tools/research). The
  * code caves those scripts write into the zero-filled end of .text (0xA31400..0xA32000) and the hook bytes were dumped from the game
@@ -24,9 +24,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
-#include <ctype.h>
-#define DIRECTINPUT_VERSION 0x0800
-#include <dinput.h>
 
 #include "caves.h"
 
@@ -176,11 +173,13 @@ static int Write(uintptr_t addr, const void *bytes, size_t len)
     return 1;
 }
 
-/* "auto" -> 0; "w:h" -> w/h; a number -> that ratio. */
+/* "auto" -> 0; "w:h" -> w/h ("21:9" is the marketing name of 64:27); a number -> that ratio. */
 static float ParseRatio(const char *v)
 {
     double a, b;
 
+    if (!strcmp(v, "21:9"))
+        return 64.0f / 27.0f;
     if (sscanf(v, "%lf:%lf", &a, &b) == 2 && a > 0 && b > 0)
         return (float)(a / b);
     if (sscanf(v, "%lf", &a) == 1 && a > 0.5 && a < 10)
@@ -191,43 +190,15 @@ static float ParseRatio(const char *v)
 static int g_res_w, g_res_h;   /* Resolution from the INI, 0 = auto */
 static int g_run_w, g_run_h;   /* resolution the game was started with (pcconfig after ApplyStartupConfig) */
 static char g_ini[MAX_PATH];
-static int g_menu_key = DIK_F1;   /* MenuKey from the INI (DirectInput scan code) */
 
-/* "F1".."F12", "A".."Z", "0".."9", Insert, Delete, Home, End, PageUp, PageDown, Tab, Backspace, or a hex scan code
- * such as 0x3B. Unknown: 0. */
-static int ParseKey(const char *v)
-{
-    static const struct { const char *name; int dik; } named[] = {
-        {"insert", DIK_INSERT}, {"delete", DIK_DELETE}, {"home", DIK_HOME}, {"end", DIK_END},
-        {"pageup", DIK_PRIOR}, {"pagedown", DIK_NEXT}, {"tab", DIK_TAB}, {"backspace", DIK_BACK},
-        {"pause", DIK_PAUSE}, {"scrolllock", DIK_SCROLL}};
-    static const int fkeys[12] = {DIK_F1, DIK_F2, DIK_F3, DIK_F4, DIK_F5, DIK_F6, DIK_F7, DIK_F8, DIK_F9, DIK_F10,
-                                  DIK_F11, DIK_F12};
-    static const char row1[] = "qwertyuiop", row2[] = "asdfghjkl", row3[] = "zxcvbnm";
-    char k[32];
-    size_t i;
-    int n;
-
-    for (i = 0; v[i] && v[i] != ' ' && v[i] != ';' && i < sizeof k - 1; i++)
-        k[i] = (char)tolower((unsigned char)v[i]);
-    k[i] = 0;
-    if ((k[0] == 'f') && sscanf(k + 1, "%d", &n) == 1 && n >= 1 && n <= 12 && k[1])
-        return fkeys[n - 1];
-    if (!strncmp(k, "0x", 2) && sscanf(k + 2, "%x", (unsigned *)&n) == 1 && n > 0 && n < 256)
-        return n;
-    for (i = 0; i < sizeof named / sizeof named[0]; i++)
-        if (!strcmp(k, named[i].name))
-            return named[i].dik;
-    if (k[0] && !k[1]) {
-        const char *p;
-        if (k[0] >= '1' && k[0] <= '9') return DIK_1 + (k[0] - '1');
-        if (k[0] == '0') return DIK_0;
-        if ((p = strchr(row1, k[0]))) return DIK_Q + (int)(p - row1);
-        if ((p = strchr(row2, k[0]))) return DIK_A + (int)(p - row2);
-        if ((p = strchr(row3, k[0]))) return DIK_Z + (int)(p - row3);
-    }
-    return 0;
-}
+/* AspectRatio choices: auto, the three presets and, when the INI holds any other valid value, that value as written
+ * (kept in the list so that changing the option and coming back does not lose it). */
+#define ASPECT_PRESETS 4
+static const char *const k_aspects[ASPECT_PRESETS] = {"auto", "16:9", "21:9", "32:9"};
+static const float k_aspect_val[ASPECT_PRESETS] = {0, 16.0f / 9.0f, 64.0f / 27.0f, 32.0f / 9.0f};
+static char g_aspect_custom[64];
+static float g_aspect_custom_val;
+static int g_aspect_sel;   /* index into k_aspects, or ASPECT_PRESETS = the custom value */
 
 static void ReadIni(const char *ini)
 {
@@ -240,19 +211,23 @@ static void ReadIni(const char *ini)
         g_fov_mul = 1.0;
     }
     GetPrivateProfileStringA("PiratesTweaks", "AspectRatio", "auto", buf, sizeof buf, ini);
+    buf[strcspn(buf, " \t;")] = 0;
     g_ratio_override = ParseRatio(buf);
     if (g_ratio_override && (g_ratio_override < 16.0 / 9.0 - 0.01 || g_ratio_override > 32.0 / 9.0 + 0.01)) {
         Log("AspectRatio = %s is outside 16:9..32:9, using auto", buf);
         g_ratio_override = 0;
     }
+    g_aspect_sel = 0;
+    if (g_ratio_override) {
+        for (g_aspect_sel = 1; g_aspect_sel < ASPECT_PRESETS && strcmp(buf, k_aspects[g_aspect_sel]); g_aspect_sel++)
+            ;
+        if (g_aspect_sel == ASPECT_PRESETS) {
+            strcpy(g_aspect_custom, buf);
+            g_aspect_custom_val = g_ratio_override;
+        }
+    }
     GetPrivateProfileStringA("PiratesTweaks", "FixStutter", "on", buf, sizeof buf, ini);
     g_fix_stutter = !(buf[0] == '0' || !_strnicmp(buf, "off", 3) || !_strnicmp(buf, "no", 2) || !_strnicmp(buf, "false", 5));
-    GetPrivateProfileStringA("PiratesTweaks", "MenuKey", "F1", buf, sizeof buf, ini);
-    g_menu_key = ParseKey(buf);
-    if (!g_menu_key) {
-        Log("MenuKey = %s not recognised, using F1", buf);
-        g_menu_key = DIK_F1;
-    }
     GetPrivateProfileStringA("PiratesTweaks", "Resolution", "auto", buf, sizeof buf, ini);
     if (sscanf(buf, "%dx%d", &g_res_w, &g_res_h) != 2 && sscanf(buf, "%dX%d", &g_res_w, &g_res_h) != 2)
         g_res_w = g_res_h = 0;
@@ -405,63 +380,61 @@ static void SetAspectOverride(float ratio)
 }
 
 /* ---------------------------------------------------------------------------------------------------------------
- * MENU "Pirates Tweaks"
- * - Opened with MenuKey (INI, default F1) in the title-screen menus (front-end layer draw FUN_005afa00; not the
- *   "press a key" screen, not Load game / New game and their dialogs: the game's menu behind breaks) and in game, paused or not (HUD function FUN_009467c0). Nothing is shown while it is
- *   closed; Accept/Cancel return to the game's menu where it was.
- * - Drawing: the game's own text function FUN_005af6b0 with the arguments the pause menu uses (font scale 0.6,
- *   light blue items, white selection). While the menu is open, the game's menu items (FUN_005b4420) and the
- *   title layers are not drawn.
- * - Input: DirectInput. The keyboard device's GetDeviceState/GetDeviceData (shared vtable) are hooked: the mod reads
- *   the keys there and, while the menu is open, the game gets "no key pressed".
- * - Accept: FOV, aspect ratio and the stutter fix apply at once, everything is saved to the INI; a new resolution applies at the next
- *   start (notice shown).
+ * MENU "Pirates Tweaks": native rows in the game's own pause menu, following the method SagaTweaks uses for LEGO
+ * Star Wars: The Complete Saga (https://github.com/rootBrz/SagaTweaks, src/menus.c, GPL-3.0): a row in the pause
+ * page that opens an extra page of the game's menu system, so navigation, highlight, sounds, gamepad and mouse
+ * handling are the game's own. Pause menu only (the title screen uses another, widget-based system).
+ *
+ * The game's menu system:
+ * - page table 0xDFF220, entries {id, open, draw, update, close, saved rows, flags} (28 bytes), count at 0xDFF1D0,
+ *   room for 128 entries. The game copies its pages into it at start-up, so ours is appended when it is first opened.
+ * - 0x5A5D30(id, row, call_open) opens a page, 0x5A5E40() closes the top one.
+ * - a page's draw function prints one row per call of 0x7E0B60(menu, text), which counts them for the cursor.
+ * - the pause page is id 2: draw 0x9351A0, update 0x934F20. Its last row (leave the level / quit, only in some areas)
+ *   starts at 0x935323: our row is drawn there, just before it (or at the end where that row does not exist).
  * ------------------------------------------------------------------------------------------------------------- */
-#define MENU_DEPTH     0x00DFF1C8u
-#define GAME_TEXT      0x005AF6B0u
-#define TITLE_LAYERS   0x005AFA00u
-#define HUD_FUNC       0x009467C0u
-#define MENU_ITEM_TEXT 0x005B4420u
+#define PAGE_TABLE       0x00DFF220u
+#define PAGE_COUNT       0x00DFF1D0u
+#define PAGE_CAPACITY    128
+#define OUR_PAGE_ID      0x406         /* not used by the game */
+#define PAUSE_PAGE_ID    2
+#define PAUSE_DRAW       0x009351A0u
+#define PAUSE_UPDATE     0x00934F20u
+#define PAUSE_LAST_ROW   0x00935323u   /* cmp dword [0xF6D258], 2: before the pause page's last row */
+#define MENU_ROW         0x007E0B60u   /* (menu, text): draws and counts one row; cdecl */
+#define MENU_PUSH        0x005A5D30u   /* (id, row, call_open); cdecl */
+#define MENU_POP         0x005A5E40u   /* (); cdecl */
+#define SOUND_PENDING    0x00DFF1C4u
+#define SOUND_SELECT     0x00DFF1D8u
+#define SOUND_CANCEL     0x00DFF1DCu
 
-typedef void (__cdecl *text_fn)(const char *, float, float, float, float, float, float, int, int, int, int, float,
-                                int, int, int, int, int);
+/* offsets in the menu object */
+#define MENU_ROW_NOW     0x34          /* dword: cursor row, as the update functions read it */
+#define MENU_LEFT        0x5C
+#define MENU_RIGHT       0x60
+#define MENU_SELECT      0x64
+#define MENU_BACK        0x68
+#define MENU_DRAW_ROW    0x8C          /* dword: index of the row being drawn */
+#define MENU_FIELD(menu, off) (*(volatile int *)((menu) + (off)))
 
-static volatile int g_menu_open, g_title_frame;
-volatile int g_title_texts;      /* front-end menu texts drawn since the last layer pass (TitleTextStub) */
-static int g_title_cross, g_title_back;   /* button hints seen in those texts: [[cross]] (select), [[circle]] (back) */
+struct page {
+    int id;
+    void *open, *draw, *update, *close;
+    short saved_row, saved_cursor;     /* -1: the page does not remember the cursor */
+    unsigned char wrap, hint1, hint2, pad;   /* flags, as the stock option pages: 0, 1, 1 */
+};
 
-/* every front-end text: the main menu shows the select hint and no back hint (every submenu has "[[circle]]") */
-void __cdecl OnTitleText(const char *t)
-{
-    g_title_texts++;
-    if (t && !IsBadReadPtr(t, 1)) {
-        if (strstr(t, "[[cross]]") || strstr(t, "[[padleft]]")) g_title_cross = 1;   /* select / adjust hint */
-        if (strstr(t, "[[circle]]")) g_title_back = 1;
-    }
-}
+#define GAME_CALL __attribute__((force_align_arg_pointer))   /* called by the game: stack not 16-byte aligned */
 
-static int g_title_items;   /* title: main menu visible */
-/* last front-end frame, last in-game HUD pass, last time the dock's stud counter was drawn */
-static volatile DWORD g_title_tick, g_hud_tick, g_dock_tick;
-volatile int g_dock_seen;   /* the dock's stud counter (FUN_006eb4d0, dock only) was drawn (DockStub) */
-volatile int g_pause_texts;      /* pause-style menu item texts (FUN_005b4420) drawn since the last HUD pass */
-static int g_sel;
-static float g_menu_fov;
-static int g_menu_aspect, g_menu_res, g_menu_stutter;
-static DWORD g_notice_until;
-static const char *g_notice;
-
-static const char *const k_aspects[] = {"auto", "16:9", "21:9", "32:9"};
-static const float k_aspect_val[] = {0, 16.0f / 9.0f, 64.0f / 27.0f, 32.0f / 9.0f};
+static int g_res_restart;      /* the chosen resolution applies at the next start */
+static int g_pause_row = -1;   /* index of our row in the pause page, set each time it is drawn */
 static int g_res_list[16][2], g_res_count;   /* [0] = auto */
-
-static void HookWindowProc(void);
 
 /* ---------------------------------------------------------------------------------------------------------------
  * Resolution at run time. The display object (0xF45F10) holds the mode list the system offers ([0xF4652C], count
  * [0xF46528], 16-byte entries {width, height, refresh, format}), the mode in use ([0xF46530]) and the video menu's
  * selection ([0xF46574]). The video menu applies a resolution with FUN_00535a10(display) (fastcall), which takes the
- * selected mode, sets the size and resets the device: the Tweaks menu does the same.
+ * selected mode, sets the size and resets the device: the Tweaks page does the same.
  * ------------------------------------------------------------------------------------------------------------- */
 #define DISPLAY        0x00F45F10u
 #define MODE_LIST      0x00F4652Cu
@@ -511,6 +484,7 @@ static void SyncResolutionToIni(void)
             g_res_w = g_res_h = 0;
         }
         WritePrivateProfileStringA("PiratesTweaks", "Resolution", buf, g_ini);
+        g_res_restart = 0;
         Log("Resolution changed in the game's menu: %dx%d (INI Resolution = %s)", w, h, buf);
     }
     g_seen_w = w, g_seen_h = h;
@@ -529,7 +503,10 @@ static int ApplyResolutionNow(int w, int h)
     if (best < 0)
         return 0;
     *(volatile int *)MODE_SELECTED = best;
-    ((void (__fastcall *)(void *))APPLY_MODE)((void *)DISPLAY);
+    /* thiscall with one argument, as the game's video menu calls it (push 1; mov ecx,0xF45F10; call 0x535A10 at
+     * 0x5A9561): the function returns with ret 4. Called without it, the stack was left 4 bytes off and the game
+     * crashed after the change. */
+    ((void (__thiscall *)(void *, int))APPLY_MODE)((void *)DISPLAY, 1);
     g_seen_w = w, g_seen_h = h;
     Log("Resolution applied now: %dx%d", w, h);
     return 1;
@@ -574,458 +551,293 @@ static void BuildResolutionList(void)
     }
 }
 
-static void MenuOpen(void)
-{
-    int i;
+/* ---- the page's options: each change is applied at once where possible and saved to the INI ---- */
+enum { ROW_STUTTER, ROW_ASPECT, ROW_RESOLUTION, ROW_FOV, ROW_BACK, ROW_COUNT };
 
-    g_menu_fov = (float)g_fov_mul;
-    g_menu_aspect = 0;
-    for (i = 1; i < 4; i++)
-        if (g_ratio_override && fabsf(g_ratio_override - k_aspect_val[i]) < 0.01f)
-            g_menu_aspect = i;
-    g_menu_res = 0;
-    g_menu_stutter = g_fix_stutter;
-    for (i = 1; i < g_res_count; i++)
-        if (g_res_list[i][0] == g_res_w && g_res_list[i][1] == g_res_h)
-            g_menu_res = i;
-    {   /* the video menu may have changed it: show the resolution actually in use */
-        int gw, gh, found = 0;
-        GameResolution(&gw, &gh);
-        for (i = 1; i < g_res_count; i++)
-            if (g_res_list[i][0] == gw && g_res_list[i][1] == gh)
-                g_menu_res = i, found = 1;
-        if (gw && !found)
-            g_menu_res = 0;   /* a mode outside our wide list is in use: shown as "auto (WxH)" */
-    }
-    g_sel = 0;
-    HookWindowProc();
-    g_menu_open = 1;
+#define FOV_MIN   1.0
+#define FOV_STEP  0.05
+#define FOV_STEPS 11           /* 1.00 .. 1.50 */
+
+static void Save(const char *key, const char *value)
+{
+    if (g_ini[0] && !WritePrivateProfileStringA("PiratesTweaks", key, value, g_ini))
+        Log("Could not save %s to the INI", key);
+    Log("Menu: %s = %s", key, value);
 }
 
-static void MenuAccept(void)
+static const char *AspectName(void)
+{
+    return g_aspect_sel < ASPECT_PRESETS ? k_aspects[g_aspect_sel] : g_aspect_custom;
+}
+
+static void StepAspect(int step)
+{
+    int n = ASPECT_PRESETS + (g_aspect_custom[0] != 0);
+
+    g_aspect_sel = (g_aspect_sel + step + n) % n;
+    g_ratio_override = g_aspect_sel < ASPECT_PRESETS ? k_aspect_val[g_aspect_sel] : g_aspect_custom_val;
+    SetAspectOverride(g_ratio_override);
+    Save("AspectRatio", AspectName());
+}
+
+static void StepResolution(int step)
 {
     char buf[32];
-    int nw = g_res_list[g_menu_res][0], nh = g_res_list[g_menu_res][1];
+    int i, sel = 0, w, h, cw, ch;
 
-    g_fov_mul = g_menu_fov;
-    *(volatile double *)F_FOV_HALF = 0.5 * g_fov_mul;
-    snprintf(buf, sizeof buf, "%.2f", g_fov_mul);
-    WritePrivateProfileStringA("PiratesTweaks", "FOV", buf, g_ini);
-
-    g_ratio_override = k_aspect_val[g_menu_aspect];
-    SetAspectOverride(g_ratio_override);
-    WritePrivateProfileStringA("PiratesTweaks", "AspectRatio", k_aspects[g_menu_aspect], g_ini);
-
-    if (g_menu_res == 0)
+    for (i = 1; i < g_res_count; i++)
+        if (g_res_list[i][0] == g_res_w && g_res_list[i][1] == g_res_h)
+            sel = i;
+    sel = (sel + step + g_res_count) % g_res_count;
+    w = g_res_list[sel][0], h = g_res_list[sel][1];
+    g_res_w = w, g_res_h = h;
+    g_res_restart = 0;
+    if (!sel)
         strcpy(buf, "auto");
-    else
-        snprintf(buf, sizeof buf, "%dx%d", nw, nh);
-    {   /* a restart is needed only if the resolution changes from the one the game was started with (under Proton
-         * the "desktop" mode is not the game's) */
-        int cw, ch, tw = nw, th = nh;
+    else {
+        snprintf(buf, sizeof buf, "%dx%d", w, h);
         GameResolution(&cw, &ch);   /* in use now (the video menu may have changed it since start-up) */
         if (!cw) cw = g_run_w, ch = g_run_h;
-        if (g_menu_res && (tw != cw || th != ch) && !ApplyResolutionNow(tw, th)) {
-            g_notice = "Restart the game to apply the new resolution";
-            g_notice_until = GetTickCount() + 8000;
+        if ((w != cw || h != ch) && !ApplyResolutionNow(w, h)) {
+            g_res_restart = 1;
+            Log("Resolution %s cannot be applied now: restart the game", buf);
         }
     }
-    g_fix_stutter = g_menu_stutter;
-    ApplyStutterFix();
-    WritePrivateProfileStringA("PiratesTweaks", "FixStutter", g_fix_stutter ? "on" : "off", g_ini);
-
-    g_res_w = nw;
-    g_res_h = nh;
-    WritePrivateProfileStringA("PiratesTweaks", "Resolution", buf, g_ini);
-    Log("Menu: FOV %.2f, AspectRatio %s, Resolution %s (saved)", g_fov_mul, k_aspects[g_menu_aspect], buf);
-    g_menu_open = 0;
+    Save("Resolution", buf);
 }
 
-/* keys: edge-triggered from the keyboard state the game reads */
-static unsigned char g_keys_prev[256];
-
-static void MenuKeys(const unsigned char *k)
+/* 1.00 .. 1.50 in steps of 0.05, wrapping; a value from the INI outside the grid goes to its next grid value */
+static void StepFov(int step)
 {
-#define PRESSED(c) ((k[c] & 0x80) && !(g_keys_prev[c] & 0x80))
-    /* any title-screen menu (not "press a key"), or in game: paused or not */
-    int allowed = (g_title_frame && GetTickCount() - g_title_tick < 250) || GetTickCount() - g_hud_tick < 250;
+    char buf[16];
+    double k = (g_fov_mul - FOV_MIN) / FOV_STEP;
+    int n = step > 0 ? (int)floor(k + 0.001) + 1 : (int)ceil(k - 0.001) - 1;
 
-    if (!g_menu_open) {
-        if (allowed && PRESSED(g_menu_key))
-            MenuOpen();
-    } else {
-        int dir = PRESSED(DIK_RIGHT) ? 1 : PRESSED(DIK_LEFT) ? -1 : 0;
-        if (PRESSED(DIK_ESCAPE) || PRESSED(g_menu_key))
-            g_menu_open = 0;
-        else if (PRESSED(DIK_UP))
-            g_sel = (g_sel + 5) % 6;
-        else if (PRESSED(DIK_DOWN))
-            g_sel = (g_sel + 1) % 6;
-        else if (dir && g_sel == 0) {
-            g_menu_fov += 0.05f * dir;
-            if (g_menu_fov < 1.0f) g_menu_fov = 1.0f;
-            if (g_menu_fov > 1.5f) g_menu_fov = 1.5f;
-        } else if (dir && g_sel == 1)
-            g_menu_aspect = (g_menu_aspect + 4 + dir) % 4;
-        else if (dir && g_sel == 2)
-            g_menu_res = (g_menu_res + g_res_count + dir) % g_res_count;
-        else if (dir && g_sel == 3)
-            g_menu_stutter = !g_menu_stutter;
-        else if (PRESSED(DIK_RETURN) || PRESSED(DIK_NUMPADENTER)) {
-            if (g_sel == 4)
-                MenuAccept();
-            else if (g_sel == 5)
-                g_menu_open = 0;
+    if (n < 0 || n >= FOV_STEPS)    /* past an end: wrap */
+        n = step > 0 ? 0 : FOV_STEPS - 1;
+    g_fov_mul = FOV_MIN + n * FOV_STEP;
+    *(volatile double *)F_FOV_HALF = 0.5 * g_fov_mul;
+    snprintf(buf, sizeof buf, "%.2f", g_fov_mul);
+    Save("FOV", buf);
+}
+
+static void StepOption(int row, int step)
+{
+    switch (row) {
+    case ROW_STUTTER:
+        g_fix_stutter = !g_fix_stutter;
+        ApplyStutterFix();
+        Save("FixStutter", g_fix_stutter ? "on" : "off");
+        break;
+    case ROW_ASPECT:
+        StepAspect(step);
+        break;
+    case ROW_RESOLUTION:
+        StepResolution(step);
+        break;
+    case ROW_FOV:
+        StepFov(step);
+        break;
+    }
+}
+
+static void RowText(int row, char *out, size_t size)
+{
+    int w, h;
+
+    switch (row) {
+    case ROW_STUTTER:
+        snprintf(out, size, "Fix stutter: %s", g_fix_stutter ? "On" : "Off");
+        break;
+    case ROW_ASPECT:
+        snprintf(out, size, "Aspect ratio: %s", g_aspect_sel ? AspectName() : "Auto");
+        break;
+    case ROW_RESOLUTION:
+        if (g_res_w)
+            snprintf(out, size, "Resolution: %dx%d%s", g_res_w, g_res_h, g_res_restart ? " (restart to apply)" : "");
+        else {
+            GameResolution(&w, &h);
+            if (w)
+                snprintf(out, size, "Resolution: Auto (%dx%d)", w, h);
+            else
+                snprintf(out, size, "Resolution: Auto");
         }
+        break;
+    case ROW_FOV:
+        snprintf(out, size, "FOV: %.2f", g_fov_mul);
+        break;
+    default:
+        snprintf(out, size, "Back");
+        break;
     }
-    memcpy(g_keys_prev, k, 256);
-#undef PRESSED
 }
 
-typedef HRESULT (__stdcall *get_state_fn)(void *, DWORD, LPVOID);
-typedef HRESULT (__stdcall *get_data_fn)(void *, DWORD, LPDIDEVICEOBJECTDATA, LPDWORD, DWORD);
-static get_state_fn g_get_state;
-static get_data_fn g_get_data;
-static void *volatile g_keyboard;
-static unsigned char g_held[256];   /* DIK codes held when the menu closed (hidden from the game until released) */
-
-/* keyboard devices, identified once per device object (the game may use more than one) */
-static int IsKeyboard(void *dev)
+/* ---- the game's side ---- */
+static void DrawRow(int menu, const char *text)
 {
-    static void *known[8];
-    static int kind[8], n;
-    DIDEVICEINSTANCEA info;
-    int i;
-
-    for (i = 0; i < n; i++)
-        if (known[i] == dev)
-            return kind[i];
-    memset(&info, 0, sizeof info);
-    info.dwSize = sizeof info;
-    i = SUCCEEDED(IDirectInputDevice8_GetDeviceInfo((IDirectInputDevice8A *)dev, &info)) &&
-        GET_DIDEVICE_TYPE(info.dwDevType) == DI8DEVTYPE_KEYBOARD;
-    if (n < 8) {
-        known[n] = dev;
-        kind[n++] = i;
-    }
-    return i;
+    ((void (__cdecl *)(int, const char *))MENU_ROW)(menu, text);
 }
 
-static HRESULT __stdcall HookGetDeviceState(void *self, DWORD cb, LPVOID data)
+static void PlaySound_(unsigned int which)
 {
-    HRESULT hr = g_get_state(self, cb, data);
+    *(volatile int *)SOUND_PENDING = *(volatile int *)which;
+}
 
-    if (SUCCEEDED(hr) && cb == 256 && data) {
-        unsigned char *held = g_held;      /* keys still held since the menu closed: hidden until released */
-        unsigned char *k = (unsigned char *)data;
-        int was_open = g_menu_open, i;
+static void ClosePage(void)
+{
+    ((void (__cdecl *)(void))MENU_POP)();
+}
 
-        g_keyboard = self;
-        MenuKeys(k);
-        if (was_open || g_menu_open) {
-            for (i = 0; i < 256; i++)
-                held[i] = k[i] & 0x80;   /* e.g. Enter on Accept: the game must not see it as a new press */
-            memset(data, 0, 256);
-        } else {
-            for (i = 0; i < 256; i++) {
-                if (!(k[i] & 0x80))
-                    held[i] = 0;
-                else if (held[i])
-                    k[i] = 0;
-            }
+static int __cdecl GAME_CALL PageDraw(int menu)
+{
+    char text[96];
+    int row;
+
+    for (row = 0; row < ROW_COUNT; row++) {
+        RowText(row, text, sizeof text);
+        DrawRow(menu, text);
+    }
+    return 0;
+}
+
+static int __cdecl GAME_CALL PageUpdate(int menu)
+{
+    int row = MENU_FIELD(menu, MENU_ROW_NOW);
+    int select = MENU_FIELD(menu, MENU_SELECT);
+    int step = MENU_FIELD(menu, MENU_RIGHT) || select ? 1 : MENU_FIELD(menu, MENU_LEFT) ? -1 : 0;
+
+    if (MENU_FIELD(menu, MENU_BACK)) {
+        PlaySound_(SOUND_CANCEL);
+        ClosePage();
+    } else if (row == ROW_BACK) {
+        if (select) {
+            PlaySound_(SOUND_SELECT);
+            ClosePage();
         }
+    } else if (row >= 0 && row < ROW_BACK && step) {
+        StepOption(row, step);
+        PlaySound_(SOUND_SELECT);
     }
-    return hr;
+    return 0;
 }
 
-static HRESULT __stdcall HookGetDeviceData(void *self, DWORD cb, LPDIDEVICEOBJECTDATA od, LPDWORD n, DWORD fl)
+/* Append our page to the game's table (again, should the game have rebuilt it). 0 if the table is not as expected. */
+static int RegisterPage(void)
 {
-    HRESULT hr = g_get_data(self, cb, od, n, fl);
+    struct page *t = (struct page *)PAGE_TABLE;
+    int n = *(volatile int *)PAGE_COUNT, i, pause = 0;
 
-    if (SUCCEEDED(hr) && n && *n && od && (self == g_keyboard || IsKeyboard(self))) {
-        DWORD i, j = 0;
-        for (i = 0; i < *n; i++) {
-            LPDIDEVICEOBJECTDATA e = (LPDIDEVICEOBJECTDATA)((char *)od + i * cb);
-            DWORD key = e->dwOfs & 0xFF;
-            if (g_menu_open || g_held[key])
-                continue;                       /* hidden from the game */
-            if (j != i)
-                memcpy((char *)od + j * cb, e, cb);
-            j++;
-        }
-        *n = j;
+    if (n < 1 || n > PAGE_CAPACITY)
+        return 0;
+    for (i = 0; i < n; i++) {
+        if (t[i].id == OUR_PAGE_ID)
+            return t[i].draw == (void *)PageDraw;
+        if (t[i].id == PAUSE_PAGE_ID)
+            pause = t[i].draw == (void *)PAUSE_DRAW && t[i].update == (void *)PAUSE_UPDATE;
     }
-    return hr;
+    if (!pause || n == PAGE_CAPACITY)
+        return 0;
+    memset(&t[n], 0, sizeof t[n]);
+    t[n].id = OUR_PAGE_ID;
+    t[n].draw = (void *)PageDraw;
+    t[n].update = (void *)PageUpdate;
+    t[n].saved_row = t[n].saved_cursor = -1;
+    t[n].hint1 = t[n].hint2 = 1;
+    *(volatile int *)PAGE_COUNT = n + 1;
+    Log("Menu: page added to the game's menu table (entry %d)", n);
+    return 1;
 }
 
-/* Window messages: the game may also read keys from WM_KEYDOWN/WM_CHAR. Hidden while the menu is open and for keys
- * still held since it closed. */
-static WNDPROC g_wndproc;
-static volatile int g_vk_block;   /* keys pressed while the menu was open: their messages are dropped until key-up */
-static unsigned char g_vk_held[256];
-
-static LRESULT CALLBACK MenuWndProc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+/* from PauseDrawStub, just before the pause page's last row */
+void __cdecl GAME_CALL OnPauseDraw(int menu)
 {
-    if (m == WM_KEYDOWN || m == WM_SYSKEYDOWN || m == WM_CHAR || m == WM_KEYUP || m == WM_SYSKEYUP) {
-        unsigned vk = (unsigned)wp & 0xFF;
-        if (m == WM_CHAR)
-            vk = MapVirtualKeyA((UINT)((lp >> 16) & 0xFF), MAPVK_VSC_TO_VK) & 0xFF;
-        if (g_menu_open) {
-            if (m != WM_KEYUP && m != WM_SYSKEYUP)
-                g_vk_held[vk] = 1;
-            return 0;
-        }
-        if (g_vk_held[vk]) {
-            if (m == WM_KEYUP || m == WM_SYSKEYUP)
-                g_vk_held[vk] = 0;
-            return 0;
-        }
-    }
-    return CallWindowProcA(g_wndproc, w, m, wp, lp);
+    g_pause_row = MENU_FIELD(menu, MENU_DRAW_ROW);
+    DrawRow(menu, "Pirates Tweaks");
 }
 
-static BOOL CALLBACK FindGameWindow(HWND w, LPARAM out)
-{
-    DWORD pid;
-    GetWindowThreadProcessId(w, &pid);
-    if (pid == GetCurrentProcessId() && IsWindowVisible(w) && !GetWindow(w, GW_OWNER)) {
-        *(HWND *)out = w;
-        return FALSE;
-    }
-    return TRUE;
-}
-
-static void HookWindowProc(void)
-{
-    HWND w = NULL;
-    if (g_wndproc)
-        return;
-    EnumWindows(FindGameWindow, (LPARAM)&w);
-    if (w)
-        g_wndproc = (WNDPROC)SetWindowLongPtrA(w, GWLP_WNDPROC, (LONG_PTR)MenuWndProc);
-}
-
-static void InstallInputHook(void)
-{
-    IDirectInput8A *di = NULL;
-    IDirectInputDevice8A *kb = NULL;
-    void **vt;
-    DWORD old;
-
-    if (FAILED(DirectInput8Create(GetModuleHandleA(NULL), DIRECTINPUT_VERSION, &IID_IDirectInput8A, (void **)&di, NULL)) ||
-        FAILED(IDirectInput8_CreateDevice(di, &GUID_SysKeyboard, &kb, NULL))) {
-        Log("DirectInput not available: menu off");
-        if (di) IDirectInput8_Release(di);
-        return;
-    }
-    vt = *(void ***)kb;
-    if (VirtualProtect(&vt[9], 2 * sizeof(void *), PAGE_EXECUTE_READWRITE, &old)) {
-        g_get_state = (get_state_fn)vt[9];
-        g_get_data = (get_data_fn)vt[10];
-        vt[9] = (void *)HookGetDeviceState;
-        vt[10] = (void *)HookGetDeviceData;
-        VirtualProtect(&vt[9], 2 * sizeof(void *), old, &old);
-    }
-    IDirectInputDevice8_Release(kb);
-    IDirectInput8_Release(di);
-}
-
-static void TextRGB(const char *s, float x, float y, float scale, int r, int g, int b)
-{
-    ((text_fn)GAME_TEXT)(s, x, y, 1.0f, scale, scale, scale, 0, r, g, b, 1.25f, 1, 0, 0, 0x80, 0);
-}
-
-static void TextAt(const char *s, float x, float y, int selected, float scale)
-{
-    ((text_fn)GAME_TEXT)(s, x, y, 1.0f, scale, scale, scale, 0, selected ? 0xFF : 0x1F, selected ? 0xFF : 0xBE,
-                         0xFF, 1.25f, 1, 0, 0, 0x80, 0);
-}
-
-static void Text(const char *s, float y, int selected, float scale) { TextAt(s, 0.0f, y, selected, scale); }
-
-/* line spacing of the game's menu items: 0.1067 at scale 0.6 */
-#define LINE 0.1067f
-
-/* Closed: nothing, except the restart notice for a few seconds after Accept. Open: the menu, centred (base =
- * vertical offset). */
-static void MenuDraw(float base, float notice_x, float notice_y)
-{
-    char line[64];
-
-    if (!g_menu_open) {
-        if (g_notice && GetTickCount() < g_notice_until)
-            TextRGB(g_notice, notice_x, notice_y, 0.5f, 0xFF, 0x40, 0x40);   /* restart notice: red */
-        return;
-    }
-    Text("Pirates Tweaks", base + 3.4f * LINE, 1, 0.75f);   /* title, set apart from the options */
-    snprintf(line, sizeof line, "FOV   < %.2f >", g_menu_fov);
-    Text(line, base + 1.8f * LINE, g_sel == 0, 0.6f);
-    snprintf(line, sizeof line, "Aspect ratio   < %s >", k_aspects[g_menu_aspect]);
-    Text(line, base + 0.6f * LINE, g_sel == 1, 0.6f);
-    if (g_menu_res == 0) {
-        int gw, gh;
-        GameResolution(&gw, &gh);
-        if (gw)
-            snprintf(line, sizeof line, "Resolution   < auto (%dx%d) >", gw, gh);
-        else
-            snprintf(line, sizeof line, "Resolution   < auto >");
-    }
-    else
-        snprintf(line, sizeof line, "Resolution   < %dx%d >", g_res_list[g_menu_res][0], g_res_list[g_menu_res][1]);
-    Text(line, base - 0.6f * LINE, g_sel == 2, 0.6f);
-    Text(g_menu_stutter ? "Stutter fix   < on >" : "Stutter fix   < off >", base - 1.8f * LINE, g_sel == 3, 0.6f);
-    Text("Accept", base - 3.4f * LINE, g_sel == 4, 0.6f);   /* actions, a gap below the options */
-    Text("Cancel", base - 4.6f * LINE, g_sel == 5, 0.6f);
-}
-
-/* Title screen: FUN_005afa00 (thiscall, 1 arg) draws the front-end layers; it runs every frame on the title screen. */
-void __cdecl OnTitleLayers(void)
-{
-    /* called twice per frame, the texts follow the second call: keep the last non-zero count */
-    if (g_title_texts) {
-        /* Allowed: the title-screen menus, which show a select [[cross]] or adjust [[padleft]] hint (the "press a
-         * key" screen does not). Not on Load game / New game and their dialogs (their save-slot list makes them draw
-         * 12+ texts) nor in short dialogs such as "Quit to desktop?" (a back hint [[circle]] with 6 texts or fewer;
-         * the main menu has 5 texts and no back hint, Options 9 or more). */
-        g_title_items = g_title_cross && g_title_texts < 12 && !(g_title_back && g_title_texts <= 6);
-        g_title_texts = g_title_cross = g_title_back = 0;
-    }
-    /* in the dock/levels the front-end also draws some HUD texts with a [[cross]] hint: the title menu only counts
-     * when the in-game HUD is not running */
-    g_title_frame = g_title_items && GetTickCount() - g_hud_tick > 500;
-    g_title_tick = GetTickCount();
-    if (g_title_frame)
-        MenuDraw(-0.30f, -0.24f, -0.80f);   /* menu below the logo; restart notice on the button-hint row */
-}
-
-/* HUD function: runs every frame in game, also while paused, once per player view (twice per frame in the dock):
- * draw only in the first pass of a frame (passes of one frame are microseconds apart). */
-void __cdecl OnHud(void)
-{
-    static LARGE_INTEGER last;
-    LARGE_INTEGER now, freq;
-    int dock;
-
-    g_hud_tick = GetTickCount();
-    if (g_dock_seen) {
-        g_dock_seen = 0;
-        g_dock_tick = g_hud_tick;
-    }
-    QueryPerformanceCounter(&now);
-    QueryPerformanceFrequency(&freq);
-    if ((now.QuadPart - last.QuadPart) * 1000 < freq.QuadPart * 2) {   /* < 2 ms: same frame */
-        last = now;
-        return;
-    }
-    last = now;
-    g_pause_texts = 0;
-    /* dock: raised (it shows the 100% bar and panels below the centre); levels: centred */
-    dock = GetTickCount() - g_dock_tick < 500;
-    MenuDraw(dock ? 0.15f : -0.07f, -0.35f, -0.32f);   /* a little lower since the Stutter fix line */
-}
-
-extern void TitleStub(void), HudStub(void), MenuItemStub(void), TitleTextStub(void), DockStub(void);
+extern void PauseDrawStub(void);
+extern int __cdecl PauseUpdateOrig(int menu);
 __asm__(
     ".intel_syntax noprefix\n"
     ".text\n"
-    /* 0x5AFA00: push -1; push 0xA127B8 (7 bytes displaced); thiscall, 1 stack argument */
-    ".globl _TitleStub\n"
-    "_TitleStub:\n"
+    /* 0x935323: cmp dword ptr [0xF6D258], 2 (7 bytes displaced); esi = the menu */
+    ".globl _PauseDrawStub\n"
+    "_PauseDrawStub:\n"
     "    pushad\n"
-    "    call _OnTitleLayers\n"
-    "    popad\n"
-    "    push -1\n"
-    "    push 0xA127B8\n"
-    "    push 0x5AFA07\n"
-    "    ret\n"
-    /* 0x9467C0: push ebp; mov ebp, esp; and esp, -16 (6 bytes displaced) */
-    ".globl _HudStub\n"
-    "_HudStub:\n"
-    "    pushad\n"
-    "    call _OnHud\n"
-    "    popad\n"
-    "    push ebp\n"
-    "    mov ebp, esp\n"
-    "    and esp, 0xFFFFFFF0\n"
-    "    push 0x9467C6\n"
-    "    ret\n"
-    /* 0x5B4420 (cdecl): game menu item text; skipped while our menu is open. 8 bytes displaced. */
-    ".globl _MenuItemStub\n"
-    "_MenuItemStub:\n"
-    "    inc dword ptr [_g_pause_texts]\n"
-    "    cmp dword ptr [_g_menu_open], 0\n"
-    "    jz 1f\n"
-    "    ret\n"
-    "1:  mov eax, [esp+0x40]\n"
-    "    fld dword ptr [esp+0x30]\n"
-    "    push 0x5B4428\n"
-    "    ret\n"
-    /* call site 0x5B0CCF (front-end widget text -> FUN_005af6b0, cdecl): skipped while our menu is open */
-    ".globl _TitleTextStub\n"
-    "_TitleTextStub:\n"
-    "    pushad\n"
-    "    push dword ptr [esp+0x24]\n"   /* the text (first argument) */
-    "    call _OnTitleText\n"
+    "    push esi\n"
+    "    call _OnPauseDraw\n"
     "    add esp, 4\n"
     "    popad\n"
-    "    cmp dword ptr [_g_menu_open], 0\n"
-    "    jz 1f\n"
+    "    cmp dword ptr ds:0xF6D258, 2\n"
+    "    push 0x93532A\n"
     "    ret\n"
-    "1:  push 0x5AF6B0\n"
-    "    ret\n"
-    /* 0x6EB4D0 (dock stud counter): sub esp, 0x34 (3 bytes) + mov eax, [0xE37DD0] (5 bytes) displaced */
-    ".globl _DockStub\n"
-    "_DockStub:\n"
-    "    inc dword ptr [_g_dock_seen]\n"
-    "    sub esp, 0x34\n"
-    "    mov eax, dword ptr ds:0xE37DD0\n"
-    "    push 0x6EB4D8\n"
+    /* the game's pause update: its first 5 bytes (push esi; mov esi, [esp+8]), then the rest of it */
+    ".globl _PauseUpdateOrig\n"
+    "_PauseUpdateOrig:\n"
+    "    push esi\n"
+    "    mov esi, [esp+8]\n"
+    "    push 0x934F25\n"
     "    ret\n"
     ".att_syntax\n");
 
-static void HookJmp(unsigned int site, const unsigned char *orig, size_t len, void *to, const char *what)
+/* Replaces the pause update: our row opens our page; the rows after it are one lower for the game's own code. */
+static int __cdecl GAME_CALL PauseUpdate(int menu)
+{
+    int row = MENU_FIELD(menu, MENU_ROW_NOW), result;
+
+    if (g_pause_row < 0 || row < g_pause_row)
+        return PauseUpdateOrig(menu);
+    if (row == g_pause_row) {
+        if (MENU_FIELD(menu, MENU_SELECT) && !MENU_FIELD(menu, MENU_BACK)) {
+            if (RegisterPage()) {
+                PlaySound_(SOUND_SELECT);
+                ((void (__cdecl *)(int, int, int))MENU_PUSH)(OUR_PAGE_ID, 0, -1);
+            } else
+                Log("Menu: the game's page table is not as expected, page not opened");
+        }
+        return 0;
+    }
+    MENU_FIELD(menu, MENU_ROW_NOW) = row - 1;
+    result = PauseUpdateOrig(menu);
+    MENU_FIELD(menu, MENU_ROW_NOW) = row;
+    return result;
+}
+
+static int HookJmp(unsigned int site, size_t len, const void *to)
 {
     unsigned char code[16];
     int rel = (int)((uintptr_t)to - (site + 5));
 
-    if (memcmp((void *)site, orig, len)) {
-        Log("Menu: %s not as expected at 0x%X, menu off", what, site);
-        return;
-    }
     memset(code, 0x90, len);
     code[0] = 0xE9;
     memcpy(code + 1, &rel, 4);
-    Write(site, code, len);
+    return Write(site, code, len);
 }
 
+/* Every address the menu patches or calls is checked first: if any differs, the menu is left alone. */
 static void MenuInstall(void)
 {
-    static const unsigned char o_title[7] = {0x6A, 0xFF, 0x68, 0xB8, 0x27, 0xA1, 0x00};
-    static const unsigned char o_hud[6] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0};
-    static const unsigned char o_item[8] = {0x8B, 0x44, 0x24, 0x40, 0xD9, 0x44, 0x24, 0x30};
+    static const struct { unsigned int addr; unsigned char len, bytes[9]; } check[] = {
+        {PAUSE_UPDATE,   9, {0x56, 0x8B, 0x74, 0x24, 0x08, 0x83, 0x7E, 0x64, 0x00}},
+        {PAUSE_LAST_ROW, 9, {0x83, 0x3D, 0x58, 0xD2, 0xF6, 0x00, 0x02, 0x74, 0x22}},
+        {MENU_ROW,       7, {0xA1, 0x14, 0x7A, 0xF6, 0x00, 0x83, 0xB8}},
+        {MENU_PUSH,      8, {0x53, 0x55, 0x56, 0x57, 0x6A, 0x01, 0x33, 0xF6}},
+        {MENU_POP,       8, {0x53, 0x57, 0x8B, 0x3D, 0xC8, 0xF1, 0xDF, 0x00}},
+    };
+    size_t i;
 
+    for (i = 0; i < sizeof check / sizeof check[0]; i++)
+        if (memcmp((void *)check[i].addr, check[i].bytes, check[i].len)) {
+            Log("Menu: code not as expected at 0x%X (another version or mod?): no menu, the INI still applies",
+                check[i].addr);
+            return;
+        }
     BuildResolutionList();
-    InstallInputHook();
-    if (!g_get_state)
-        return;
-    HookJmp(TITLE_LAYERS, o_title, sizeof o_title, (void *)TitleStub, "title screen draw");
-    HookJmp(HUD_FUNC, o_hud, sizeof o_hud, (void *)HudStub, "HUD draw");
-    HookJmp(MENU_ITEM_TEXT, o_item, sizeof o_item, (void *)MenuItemStub, "menu item draw");
-    {
-        static const unsigned char o_dock[8] = {0x83, 0xEC, 0x34, 0xA1, 0xD0, 0x7D, 0xE3, 0x00};
-        HookJmp(0x6EB4D0, o_dock, sizeof o_dock, (void *)DockStub, "dock counter");
-    }
-    {   /* title screen texts: redirect the call at 0x5B0CCF */
-        static const unsigned char o_call[5] = {0xE8, 0xDC, 0xE9, 0xFF, 0xFF};
-        unsigned char code[5] = {0xE8, 0, 0, 0, 0};
-        int rel = (int)((uintptr_t)TitleTextStub - (0x5B0CCF + 5));
-        memcpy(code + 1, &rel, 4);
-        if (!memcmp((void *)0x5B0CCF, o_call, 5))
-            Write(0x5B0CCF, code, 5);
-        else
-            Log("Menu: title text call not as expected, the game's title menu stays visible");
-    }
-    Log("Menu: Pirates Tweaks (key 0x%02X): title main menu, in game, pause", g_menu_key);
+    /* update first: without our row drawn it passes everything on to the game */
+    if (HookJmp(PAUSE_UPDATE, 5, (const void *)PauseUpdate) && HookJmp(PAUSE_LAST_ROW, 7, (const void *)PauseDrawStub))
+        Log("Menu: \"Pirates Tweaks\" row added to the pause menu");
+    else
+        Log("Menu: could not patch the pause menu");
 }
 
 static int SiteIsOriginal(const struct site *s)
