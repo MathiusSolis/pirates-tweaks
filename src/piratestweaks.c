@@ -1279,6 +1279,98 @@ static void SceneFovInstall(void)
     }
 }
 
+/* ---------------------------------------------------------------------------------------------------------------
+ * Compass item wheel (Jack's compass: choose what to search for). It is laid out by the same function as the story
+ * mode character wheel, FUN_00897050, whose hook (cave 0xA31A00) places the centre like a corner portrait (Ky and the
+ * outward shift): right for the story wheel at the portrait, but the compass moves its wheel next to the character, so
+ * it ended far to the side. The compass draws it with `call 0x897DA0` at 0x80D4B9 (thiscall, ret 0x44); a flag is set
+ * around that call, and while it is set the layout keeps the game's centre; the radii get the same Kx/Ky as the story
+ * wheel, so the wheel keeps its 16:9 shape and size, and the two icons in its middle (ship wheel, pointer) get size
+ * x Ky like the HUD.
+ * ------------------------------------------------------------------------------------------------------------- */
+#define WHEEL_LAYOUT     0x00897050u   /* hooked by the cave: jmp 0xA31A00 + 2 nops */
+#define WHEEL_LAYOUT_CAVE 0x00A31A00u
+#define COMPASS_WHEEL_CALL 0x0080D4B9u /* call 0x897DA0 */
+#define COMPASS_WHEEL    0x00897DA0u
+int g_in_compass_wheel;
+unsigned int g_compass_ret;
+
+#define HUD_3D_DRAW      0x006CE180u   /* FUN_006ce180 (x, y, z, sx, sy, sz, ...), cdecl */
+static const unsigned int k_compass_icon_calls[] = {0x80D350, 0x80D74B};   /* ship wheel and pointer in the middle */
+
+extern void CompassWheelStub(void), WheelLayoutStub(void), CompassIconStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    /* called instead of 0x897DA0: the game's 17 stack arguments stay where the callee expects them */
+    ".globl _CompassWheelStub\n"
+    "_CompassWheelStub:\n"
+    "    mov dword ptr [_g_in_compass_wheel], 1\n"
+    "    pop dword ptr [_g_compass_ret]\n"
+    "    push offset 1f\n"
+    "    push 0x897DA0\n"
+    "    ret\n"
+    "1:  mov dword ptr [_g_in_compass_wheel], 0\n"
+    "    jmp dword ptr [_g_compass_ret]\n"
+    /* 0x897050: the compass keeps the game's centre (displaced bytes, resume at 0x897057); else the cave */
+    ".globl _WheelLayoutStub\n"
+    "_WheelLayoutStub:\n"
+    "    cmp dword ptr [_g_in_compass_wheel], 0\n"
+    "    je 2f\n"
+    "    fld dword ptr [esp+0x14]\n"      /* radius x (the game divides it by the screen ratio): x Kx */
+    "    fmul dword ptr ds:0xA318F0\n"
+    "    fstp dword ptr [esp+0x14]\n"
+    "    fld dword ptr [esp+0x18]\n"      /* radius y: x Ky */
+    "    fmul dword ptr ds:0xA318F4\n"
+    "    fstp dword ptr [esp+0x18]\n"
+    "    mov eax, [esp+8]\n"
+    "    sub esp, 0x3C\n"
+    "    push 0x897057\n"
+    "    ret\n"
+    "2:  push 0xA31A00\n"
+    "    ret\n"
+    /* the wheel's centre icons, drawn with 0x6CE180 like the HUD: size x Ky (sx, sy, sz at [esp+0x10..0x18]) */
+    ".globl _CompassIconStub\n"
+    "_CompassIconStub:\n"
+    "    fld dword ptr [esp+0x10]\n"
+    "    fmul dword ptr ds:0xA318F4\n"
+    "    fstp dword ptr [esp+0x10]\n"
+    "    fld dword ptr [esp+0x14]\n"
+    "    fmul dword ptr ds:0xA318F4\n"
+    "    fstp dword ptr [esp+0x14]\n"
+    "    fld dword ptr [esp+0x18]\n"
+    "    fmul dword ptr ds:0xA318F4\n"
+    "    fstp dword ptr [esp+0x18]\n"
+    "    push 0x6CE180\n"
+    "    ret\n"
+    ".att_syntax\n");
+
+static void CompassWheelInstall(void)
+{
+    static const unsigned char call[5] = {0xE8, 0xE2, 0xA8, 0x08, 0x00};
+    static const unsigned char cave_jmp[5] = {0xE9, 0xAB, 0xA9, 0x19, 0x00};   /* jmp 0xA31A00, written by the sites */
+    unsigned char code[5] = {0xE8};
+    int rel = (int)((uintptr_t)CompassWheelStub - (COMPASS_WHEEL_CALL + 5));
+    size_t i;
+
+    if (memcmp((void *)COMPASS_WHEEL_CALL, call, 5) || memcmp((void *)WHEEL_LAYOUT, cave_jmp, 5)) {
+        Log("Compass wheel: code not as expected, not fixed");
+        return;
+    }
+    memcpy(code + 1, &rel, 4);
+    if (!HookJmp(WHEEL_LAYOUT, 7, (const void *)WheelLayoutStub) || !Write(COMPASS_WHEEL_CALL, code, 5))
+        return;
+    for (i = 0; i < sizeof k_compass_icon_calls / sizeof k_compass_icon_calls[0]; i++) {
+        unsigned int a = k_compass_icon_calls[i];
+        if (*(unsigned char *)a != 0xE8 || a + 5 + *(int *)(a + 1) != HUD_3D_DRAW)
+            continue;
+        rel = (int)((uintptr_t)CompassIconStub - (a + 5));
+        memcpy(code + 1, &rel, 4);
+        Write(a, code, 5);
+    }
+    Log("Compass wheel: kept next to the character, 16:9 size");
+}
+
 static int SiteIsOriginal(const struct site *s)
 {
     return !IsBadReadPtr((void *)s->addr, s->len) && !memcmp((void *)s->addr, s->orig, s->len);
@@ -1343,6 +1435,7 @@ static DWORD WINAPI Install(LPVOID unused)
     MenuInstall();
     TitleMenuInstall();
     SceneFovInstall();
+    CompassWheelInstall();
     Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
 }

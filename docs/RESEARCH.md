@@ -114,6 +114,15 @@ Hooking `FUN_006d97b0` (character head) directly crashed: other callers pass oth
 divided by the screen ratio. Hooked at its entry: centre like a HUD portrait (Ky + shift), radius x × Kx, radius y ×
 Ky. The slot icons (`7c4350` from `0x896CF9`/`0x896D84`, `6ce180` from `FUN_00896710`) only get size × Ky.
 
+### 4.3c Compass item wheel
+
+Jack's compass (choose what to search for) lays out its wheel with the story wheel's `FUN_00897050`, called from
+`FUN_00897da0` (thiscall, `ret 0x44`), which the compass calls at `0x80D4B9`. The story wheel hook placed the centre
+like a corner portrait, so the compass wheel ended far to the side. The mod replaces that call with a stub that sets a
+flag around it; with the flag set, `0x897050` keeps the game's centre (the wheel is moved next to the character
+afterwards) and only scales radius x by Kx and radius y by Ky. The two icons in the middle (ship wheel and pointer,
+`6ce180` from `0x80D350`/`0x80D74B`) get size × Ky. Compared with a 1920x1080 capture: same size and shape.
+
 ### 4.4 Hub (dock) stud counter
 
 `FUN_006eb4d0` draws the digits at x, then the coins at x ∓ (W·0.5 + gap·size), W = measured text width

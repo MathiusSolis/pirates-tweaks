@@ -26,6 +26,7 @@ Probado por el autor a 3840x1080 (32:9), 2560x1080 (21:9) y 1920x1080 (16:9).
 | Panel de capítulos del muelle y pantalla de pausa: la botella y la brújula quedan al lado de sus contadores | Encima de sus contadores |
 | Barra de piezas al 100 % cortada por arriba | Visible y centrada |
 | Selección de personaje (muelle, juego libre) y rueda de personajes del modo historia: iconos demasiado grandes y superpuestos, animaciones con saltos | Distribuidos como en 16:9, con animaciones fluidas |
+| Brújula de Jack: la rueda para elegir qué buscar quedaba muy al costado del personaje y aplanada | Junto al personaje, redonda, como en 16:9 |
 | Los retratos flotantes (personaje por comprar, la zanahoria del burro) siguen al jugador en vez de quedarse sobre su objeto | Fijos sobre su objeto |
 | Autoapuntado: el cursor y el objetivo desfasados | El objetivo se fija como en el juego original |
 
@@ -63,7 +64,6 @@ Estos problemas todavía ocurren y se corregirán más adelante:
 
 - Al final de un capítulo, la pantalla de resultados de piezas/monedas se dibuja como sin el mod: demasiado grande y
   con la distribución rota.
-- El buscador de tesoros de la brújula de Jack Sparrow no está centrado y se sale del HUD.
 - En algunos niveles, los iconos de "encuentra estos personajes/objetos" de la parte superior de la pantalla aparecen
   apilados en vertical y se salen por arriba, en vez de ir en una fila.
 - En el muelle, el texto de la zona de las botellas (los minikits) no se queda quieto: se va moviendo hacia el centro
