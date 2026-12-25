@@ -234,18 +234,61 @@ work): two loader threads spike every 1-2 s while the player walks, and the main
   camera's destination is `0xE06EE0`) recomputes them when its fov or aspect changes.
 - **Runtime resolution**: display object `0xF45F10`: mode list `[0xF4652C]` (count `[0xF46528]`, 16-byte entries
   width, height, refresh, format), mode in use `[0xF46530]`, video menu selection `[0xF46574]`. The video menu applies
-  with `FUN_00535a10(display)` (fastcall): it takes the selection, sets the size and resets the device. The Tweaks menu
-  sets the selection and calls it; a change made in the video menu is seen at the next camera change and written to
-  the INI.
-- **Menu**: drawn with the game's text function `FUN_005af6b0`; title screen via a hook on `FUN_005afa00` (front-end
-  layers; the menu texts come from the call at `0x5B0CCF`), in game via the HUD function `FUN_009467c0` (once per frame:
-  the HUD runs once per player view). Where it may open: front-end frames with a select `[[cross]]` or adjust
-  `[[padleft]]` hint (not "press a key"), fewer than 12 texts (Load/New game draw their save slots) and not a short
-  dialog with a back hint `[[circle]]` (quit); or in game. Input: DirectInput keyboard `GetDeviceState`/
-  `GetDeviceData` (shared vtable, read from a device the mod creates) and the window procedure (WM_KEYDOWN/WM_CHAR),
-  hidden from the game while the menu is open and for keys still held when it closes. The pause menu's own items
-  (`FUN_005b4420`) and the front-end texts are skipped while it is open.
+  with `FUN_00535a10(display, 1)`: it takes the selection, sets the size and resets the device. The mod's page sets the
+  selection and calls it; a change made in the video menu is seen at the next camera change and written to the INI.
+  **Crash and fix**: `0x535A10` is **thiscall with one argument** (the game does `push 1; mov ecx,0xF45F10;
+  call 0x535A10` at `0x5A9561`, and the function returns with `ret 4`). Called without the argument, the stack was left
+  4 bytes off and the game crashed after a resolution change. Calling it from a menu page's update is fine: the game's
+  video menu does the same.
 - **Stutter fix toggle**: the byte at `0x477904` (`74` original, `EB` fixed).
+
+### 7.1 Native menu (pause)
+
+A "Pirates Tweaks" row in the game's own pause menu opens a page of the game's menu system, so navigation, highlight,
+sounds, gamepad and mouse handling are the game's. The method is the one
+[SagaTweaks](https://github.com/rootBrz/SagaTweaks) (rootBrz, `src/menus.c`, GPL-3.0) uses for LEGO Star Wars: The
+Complete Saga. Only the pause menu: the title screen uses another, widget-based system (`.gix`), still pending.
+
+**The game's menu system**
+
+- **Page table** `0xDFF220`: 28-byte entries `{id, open, draw, update, close, saved row, saved cursor, flags}` (saved
+  values -1: not remembered; flags 0, 1, 1 as the stock option pages), count at `0xDFF1D0`, room for 128. The game has
+  37 entries, copied from `0xE23DF8` at start-up (call at `0x6CC255`).
+- **Depth** of the open pages: `0xDFF1C8`. **Menu objects**: `0xF56780`, `0xE0` bytes each; `+0x14` holds the table
+  index, not the page id.
+- **Row positions** in the menu object, the same as in The Complete Saga: `+0x0A`, `+0x12`, `+0x34` (cursor row),
+  `+0x5C` left, `+0x60` right, `+0x64` select, `+0x68` back, `+0x8C` index of the row being drawn.
+- A page's draw function prints one row per call of `0x7E0B60(menu, text)`, which counts them for the cursor
+  (`0x5B4520(menu, text, alpha)` is another row function, not used by the mod).
+- `0x5A5D30(id, row, call_open)` opens a page, `0x5A5E40()` closes the top one.
+- **Sounds**: a page writes `[0xDFF1D8]` (select) or `[0xDFF1DC]` (cancel) into `[0xDFF1C4]` (pending).
+- **Pause page**: id 2, draw `0x9351A0`, update `0x934F20`. Its last row (leave the level / quit, only in some areas)
+  starts at `0x935323`. Options is page id 4, video `0x3E8`.
+
+**What the mod does**
+
+- **Draw**: a jump at `0x935323` (7 bytes displaced, `cmp dword [0xF6D258], 2`; resumes at `0x93532A`; `esi` = menu)
+  notes the row index from `+0x8C` and draws our row, before the last row, or at the end where that row does not exist.
+- **Update**: a jump at `0x934F20` (5 bytes: `push esi; mov esi, [esp+8]`; resumes at `0x934F25`). Rows above ours go
+  to the game unchanged; select on ours opens our page; the rows below are passed to the game with the row index minus
+  1.
+- **Our page**: id `0x406` (not used by the game), appended at entry 37 the first time it is opened, after checking
+  that the table holds the pause page with its expected functions. The unused entries in the table are left alone.
+- **Page rows**: Fix stutter, Aspect ratio, Resolution, FOV (1.00 to 1.50 in steps of 0.05), Back. Its update reads
+  `+0x5C/+0x60/+0x64/+0x68`; every change applies at once and is written to the INI.
+
+**Checked bytes** (if any differs, the menu is not installed and the log says so):
+
+| Address | What | Bytes |
+|---|---|---|
+| `0x934F20` | pause update (patched) | `56 8B 74 24 08 83 7E 64 00` |
+| `0x935323` | pause draw, before the last row (patched) | `83 3D 58 D2 F6 00 02 74 22` |
+| `0x7E0B60` | row draw (called) | `A1 14 7A F6 00 83 B8` |
+| `0x5A5D30` | open page (called) | `53 55 56 57 6A 01 33 F6` |
+| `0x5A5E40` | close page (called) | `53 57 8B 3D C8 F1 DF 00` |
+
+**History**: the first 1.1 menu was an overlay of the mod's own, opened with a key, drawn over the game's menus and fed
+by input hooks. The native page replaced it. It called `0x535A10` without its argument too, and survived by chance.
 
 ## 8. Tools
 

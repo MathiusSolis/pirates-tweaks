@@ -112,7 +112,7 @@ Steps:
    ```
    PiratesTweaks 1.1
    Resolution: 3840x1080 (game setting), desktop 3840x1080
-   Menu: Pirates Tweaks (key 0x3B): title main menu, in game, pause
+   Menu: "Pirates Tweaks" row added to the pause menu
    Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)
    Screen ratio 3.5556: wide-screen fixes on
    ```
@@ -122,28 +122,28 @@ uninstall, delete `PiratesTweaks.asi`.
 
 ## In-game menu
 
-Press **F1** (it can be changed with `MenuKey`) to open the **Pirates Tweaks** menu. It works in the title screen
-menus, while playing and in the pause menu. It does not open in Load game, New game or the quit-to-desktop dialog, so
-the game's menu behind it does not break. While it is open, the game does not get the keys.
+The mod's options are in the **game's own pause menu**: pause and choose **Pirates Tweaks**, just before the last row.
+It opens a page of the game's menu, with the same font, sounds and controls.
 
 | Option | What it does |
 |---|---|
-| FOV | Moves the camera out or in (same as `FOV` in the `.ini`). |
-| Aspect ratio | `auto` or a fixed shape: 16:9, 21:9, 32:9. |
-| Resolution | `auto` or a wide resolution. It shows the resolution the game is using. |
-| Stutter fix | Turns the stutter fix on or off. |
+| Fix stutter | Turns the stutter fix on or off. |
+| Aspect ratio | `Auto` or a fixed shape: 16:9, 21:9 or 32:9. If you put another one in the `.ini`, for example `2.37`, it shows as it is. |
+| Resolution | `Auto` or a wide resolution. On `Auto` it shows the one the game is using. |
+| FOV | Moves the camera out or in, from 1.00 to 1.50. |
 
-Use the arrows: up and down to pick an option, left and right to change its value. **Accept** applies the changes
-and saves them to the `.ini`; **Cancel** or Esc close it without changing anything. FOV, shape and the stutter fix
-apply at once. A resolution the system already offers applies at once too; if it does not (on Linux, one the script
-has not added to Proton yet), a red notice appears and it applies when you restart the game.
+Left and right change the value. **Every change applies at once and is saved to the `.ini`**; there is nothing to
+accept. If a resolution cannot be applied now (on Linux, one the script has not added to Proton yet), the row says
+"restart to apply" and it will be used when you restart the game. The FOV and the picture shape may only be seen once
+you return to the game.
 
-The menu and the game's video menu stay in sync: change the resolution in one and the other shows it, and the `.ini`
-is updated so a restart does not bring the old one back.
+For now it is only in the pause menu. The title screen uses another menu system; that is still pending.
 
 ## Settings (`PiratesTweaks.ini`)
 
-Everything can also be changed from the in-game menu.
+Everything can also be changed from the pause menu. The menu and the `.ini` always match: a change in the menu is
+written to the file at once, and the file is read when the game starts. If you change the resolution in the game's video
+menu, the `.ini` is updated too, so a restart does not bring the old one back.
 
 ```ini
 [PiratesTweaks]
@@ -151,16 +151,14 @@ Resolution = auto
 AspectRatio = auto
 FOV = 1.0
 FixStutter = on
-MenuKey = F1
 ```
 
 | Key | Meaning |
 |---|---|
 | `Resolution` | `auto` (whatever the game has) or `WIDTHxHEIGHT`, e.g. `2560x720`. Used only if it fits the screen and the system offers it; otherwise the game starts with its own and the `.ini` is left alone. So if you unplug an external monitor, the game does not stay on a resolution the screen cannot show. |
-| `AspectRatio` | `auto` (from the resolution) or a fixed shape: `16:9`, `21:9`, `32:9`, any `width:height`, or a number such as `2.37`. |
+| `AspectRatio` | `auto` (from the resolution) or a fixed shape: `16:9`, `21:9`, `32:9`, any `width:height`, or a number such as `2.37`. `21:9` is 64:27, the real shape of 2560x1080 and 5120x2160 monitors. |
 | `FOV` | Camera field of view multiplier, 0.5 to 2.0. `1.0` = the game's camera. Higher values move the view out. It depends on taste and on the screen's physical height: 1.2 suits a 32:9 screen of 1080 pixels height, and a taller screen of the same shape may need nothing. |
 | `FixStutter` | `on` (default): the game keeps its frame rate while it preloads the next area. `off`: as the original game. |
-| `MenuKey` | Key that opens the menu: `F1` to `F12`, letters, digits, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Tab`, `Backspace`, or a DirectInput scan code such as `0x3B`. |
 
 ## Building from source
 
@@ -183,6 +181,9 @@ On other systems any i686 MinGW-w64 toolchain works. All of pirates-tweaks is in
   game already squeezes widths, and screen-space texts by (16/9)/ratio.
 - Each draw function is hooked at its entry and corrects only the callers that need it (selected by return address);
   everything else is left as the game draws it.
+- Menu: the row is drawn in the game's pause page (id 2), before its last row, and opens a page of our own appended to
+  the game's page table. That page reads the same left, right, select and back flags the game uses, so the controls are
+  the game's.
 - Stutter: while the next area is preloaded, the frame limiter changed its target to 60 fps. One byte removes that.
 - The fixes were first tested live on the running game; the mod writes the same code (`src/caves.h`, generated by
   `tools/research/dump_caves.py`) into the empty end of the executable's code section, and a thread updates the
@@ -222,6 +223,8 @@ The same kind of fixes for other LEGO games:
 ## Credits
 
 - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) by ThirteenAG.
+- [SagaTweaks](https://github.com/rootBrz/SagaTweaks) by rootBrz (GPL-3.0), for LEGO Star Wars: The Complete Saga: the
+  native menu follows its method.
 - Tools: Ghidra, capstone, gdb, perf, GNU binutils / MinGW-w64.
 
 ## License

@@ -112,7 +112,7 @@ Pasos:
    ```
    PiratesTweaks 1.1
    Resolution: 3840x1080 (game setting), desktop 3840x1080
-   Menu: Pirates Tweaks (key 0x3B): title main menu, in game, pause
+   Menu: "Pirates Tweaks" row added to the pause menu
    Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)
    Screen ratio 3.5556: wide-screen fixes on
    ```
@@ -122,29 +122,28 @@ reiniciar. Para desinstalar, borra `PiratesTweaks.asi`.
 
 ## Menú dentro del juego
 
-Pulsa **F1** (se puede cambiar con `MenuKey`) para abrir el menú **Pirates Tweaks**. Funciona en los menús de la
-pantalla de título, jugando y en la pausa. No se abre en Cargar partida, Nueva partida ni en el diálogo de salir al
-escritorio, para no romper el menú del juego que queda detrás. Mientras está abierto, el juego no recibe las teclas.
+Las opciones del mod están en el **menú de pausa del propio juego**: pausa y elige **Pirates Tweaks**, justo antes de
+la última fila. Se abre una página del menú del juego, con su misma letra, sonidos y controles.
 
 | Opción | Qué hace |
 |---|---|
-| FOV | Aleja o acerca la cámara (igual que `FOV` en el `.ini`). |
-| Aspect ratio | `auto` o una forma fija: 16:9, 21:9, 32:9. |
-| Resolution | `auto` o una resolución panorámica. Muestra la resolución que el juego está usando. |
-| Stutter fix | Activa o desactiva la corrección de los tirones. |
+| Fix stutter | Activa o desactiva la corrección de tirones. |
+| Aspect ratio | `Auto` o una forma fija: 16:9, 21:9 o 32:9. Si en el `.ini` pusiste otra, por ejemplo `2.37`, aparece tal cual. |
+| Resolution | `Auto` o una resolución ancha. En `Auto` muestra la que está usando el juego. |
+| FOV | Aleja o acerca la cámara, de 1,00 a 1,50. |
 
-Se mueve con las flechas: arriba y abajo para elegir la opción, izquierda y derecha para cambiar el valor. **Accept**
-aplica los cambios y los guarda en el `.ini`; **Cancel** o Esc cierran sin cambiar nada. El FOV, la forma y la
-corrección de tirones se aplican al momento. Una resolución que el sistema ya ofrece también se aplica al momento;
-si no la ofrece (en Linux, una que el script todavía no agregó a Proton), aparece un aviso en rojo y se aplica al
-reiniciar el juego.
+Izquierda y derecha cambian el valor. **Cada cambio se aplica al momento y se guarda en el `.ini`**; no hay que aceptar
+nada. Si una resolución no se puede aplicar ahora (en Linux, una que el script todavía no agregó a Proton), la fila
+dice «restart to apply» y se usará al reiniciar el juego. El FOV y la forma de la imagen pueden verse recién al volver
+al juego.
 
-El menú y el menú de vídeo del juego van sincronizados: si cambias la resolución en uno, el otro la muestra, y el
-`.ini` se actualiza para que al reiniciar no vuelva la anterior.
+Por ahora está solo en el menú de pausa. En la pantalla de título el juego usa otro sistema de menús; queda pendiente.
 
 ## Configuración (`PiratesTweaks.ini`)
 
-Todo se puede cambiar también desde el menú dentro del juego.
+Todo se puede cambiar también desde el menú de pausa. El menú y el `.ini` siempre coinciden: un cambio en el menú se
+escribe en el archivo al momento, y el archivo se lee al iniciar el juego. Si cambias la resolución en el menú de vídeo
+del juego, el `.ini` también se actualiza, para que al reiniciar no vuelva la anterior.
 
 ```ini
 [PiratesTweaks]
@@ -152,16 +151,14 @@ Resolution = auto
 AspectRatio = auto
 FOV = 1.0
 FixStutter = on
-MenuKey = F1
 ```
 
 | Clave | Significado |
 |---|---|
 | `Resolution` | `auto` (la que tenga el juego) o `ANCHOxALTO`, por ejemplo `2560x720`. Solo se usa si cabe en la pantalla y el sistema la ofrece; si no, el juego arranca con la suya y el `.ini` no se toca. Así, si desconectas un monitor externo, el juego no queda con una resolución que la pantalla no admite. |
-| `AspectRatio` | `auto` (según la resolución) o una forma fija: `16:9`, `21:9`, `32:9`, cualquier `ancho:alto` o un número como `2.37`. |
+| `AspectRatio` | `auto` (según la resolución) o una forma fija: `16:9`, `21:9`, `32:9`, cualquier `ancho:alto` o un número como `2.37`. `21:9` es 64:27, la forma real de los monitores de 2560x1080 y 5120x2160. |
 | `FOV` | Multiplicador del campo de visión de la cámara, de 0.5 a 2.0. `1.0` = la cámara del juego. Los valores más altos alejan la vista. Depende del gusto y de la altura física de la pantalla: 1.2 va bien en una pantalla 32:9 de 1080 píxeles de alto, y una pantalla más alta con la misma forma puede no necesitar nada. |
 | `FixStutter` | `on` (predeterminado): el juego mantiene los fotogramas mientras precarga la siguiente zona. `off`: como el juego original. |
-| `MenuKey` | Tecla que abre el menú: `F1` a `F12`, letras, números, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Tab`, `Backspace`, o un código de tecla de DirectInput como `0x3B`. |
 
 ## Compilar desde el código fuente
 
@@ -185,6 +182,9 @@ En otros sistemas sirve cualquier toolchain MinGW-w64 i686. Todo pirates-tweaks 
   anchos, y los textos en espacio de pantalla por (16/9)/ratio.
 - Cada función de dibujo se intercepta en su entrada y solo corrige a los llamadores que lo necesitan (se eligen
   por dirección de retorno); todo lo demás queda como lo dibuja el juego.
+- Menú: la fila se dibuja en la página de pausa del juego (id 2), antes de su última fila, y abre una página propia que
+  se agrega a la tabla de páginas del juego. Esa página lee las mismas señales de izquierda, derecha, aceptar y volver
+  que usa el juego, así que el manejo es el suyo.
 - Tirones: mientras se precarga la siguiente zona, el limitador de fotogramas cambiaba su objetivo a 60 fps. Con un solo
   byte se elimina.
 - Las correcciones se probaron primero en vivo sobre el juego en ejecución; el mod escribe el mismo código
@@ -225,6 +225,8 @@ El mismo tipo de correcciones para otros juegos LEGO:
 ## Créditos
 
 - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) de ThirteenAG.
+- [SagaTweaks](https://github.com/rootBrz/SagaTweaks) de rootBrz (GPL-3.0), para LEGO Star Wars: The Complete Saga: el
+  menú nativo sigue su método.
 - Herramientas: Ghidra, capstone, gdb, perf, GNU binutils / MinGW-w64.
 
 ## Licencia
