@@ -67,8 +67,6 @@ Estos problemas todavía ocurren y se corregirán más adelante:
 
 - Al final de un capítulo, la pantalla de resultados de piezas/monedas se dibuja como sin el mod: demasiado grande y
   con la distribución rota.
-- En el muelle, las gaviotas paradas en los postes se desplazan al cambiar el campo de visión (FOV): se mueven fuera
-  del poste en el que están.
 
 **Planeado:** una opción para elegir qué tan cerca de los bordes de la pantalla quedan los grupos del HUD (retratos,
 corazones, contadores). En pantallas muy anchas quedan muy separados, y hay quienes los prefieren más al centro.

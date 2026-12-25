@@ -39,6 +39,10 @@
 #define MAX_RATIO      (32.0 / 9.0)
 
 /* Factor slots inside the cave block (see docs/RESEARCH.md, "Live patch layout") */
+#define FOV_MUL_SITE1  0x007F8D9Bu  /* fmul qword [0xA727B0] (0.5) in the gameplay camera fov formula */
+#define FOV_MUL_SITE2  0x007F9EB5u
+#define GAME_HALF      0x00A727B0u  /* the game's double 0.5 */
+#define F_FOV_HALF     0xA317D0u    /* double: 0.5 * WorldFOV, read by the gameplay camera formula */
 #define F_ARROWS       0xA317B0u    /* aim arrows size: KF^2 */
 #define F_CURSOR_X     0xA317B8u    /* aim cursor: ratio/(16/9) * KF */
 #define F_CURSOR_Y     0xA317BCu    /* aim cursor: KF */
@@ -658,6 +662,8 @@ static void StepFov(double *mul, const char *key, double max, int step)
     if (n < 0 || n >= steps)    /* past an end: wrap */
         n = step > 0 ? 0 : steps - 1;
     *mul = FOV_MIN + n * FOV_STEP;
+    if (mul == &g_fov_mul)
+        *(volatile double *)F_FOV_HALF = 0.5 * g_fov_mul;
     g_last_fov = -1.0f;   /* the next camera copy recomputes the HUD factors with the new value */
     snprintf(buf, sizeof buf, "%.2f", *mul);
     Save(key, buf);
@@ -1112,13 +1118,17 @@ static const float *volatile g_scaled_cams[8];   /* last scene cameras that got 
 static volatile LONG g_scaled_next;
 
 /* the multiplier for the scene cameras now: title screen, cutscene or gameplay */
+/* WorldFOV is applied in the gameplay camera's own fov formula (as since the first versions), so every part of the
+ * game that reads that camera sees it: drawing, what the camera sees, level of detail, the seagulls' resting places.
+ * Applying it only at the projection left those parts on the old value (resting seagulls jumped). The title screen
+ * and cutscene cameras do not use that formula: they get their multiplier at the projection. */
 static double SceneFovMul(void)
 {
     if (*(volatile int *)IN_FRONTEND == 1)
         return g_fov_title;
     if (*(volatile int *)IN_CUTSCENE == 1)
         return g_fov_cut;
-    return g_fov_mul;
+    return 1.0;   /* gameplay: already in the camera (WorldFOV, formula) */
 }
 
 static int SceneCamScaled(const float *cam)
@@ -1261,6 +1271,35 @@ __asm__(
     "    ret\n"
     ".att_syntax\n");
 
+/* 0x496D10 (thiscall, esi = camera) also reads the fov, at 0x496D33 (fld [esi+0x40]; fmul [0.5]), to work out what
+ * the camera sees. Without the multiplier there, the game thought less was visible than shown: the resting seagulls,
+ * moved when the game thinks they cannot be seen, jumped in view. Same multiplier as the projection. */
+#define CAM_VIEW_FOV    0x00496D33u   /* fld dword [esi+0x40]; lea eax, [esp+0xC] (7 bytes) */
+
+float __cdecl __attribute__((force_align_arg_pointer)) CamViewMul(const float *cam)
+{
+    return SceneCamScaled(cam) ? (float)SceneFovMul() : 1.0f;
+}
+
+extern void CamViewStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".globl _CamViewStub\n"
+    "_CamViewStub:\n"
+    "    push ecx\n"
+    "    push edx\n"
+    "    push esi\n"
+    "    call _CamViewMul\n"
+    "    add esp, 4\n"
+    "    pop edx\n"
+    "    pop ecx\n"
+    "    fmul dword ptr [esi+0x40]\n"
+    "    lea eax, [esp+0x0C]\n"
+    "    push 0x496D3A\n"
+    "    ret\n"
+    ".att_syntax\n");
+
 static void SceneFovInstall(void)
 {
     static const unsigned char orig[9] = {0xD9, 0x46, 0x40, 0xD8, 0x0D, 0x84, 0x66, 0xC9, 0x00};
@@ -1271,6 +1310,11 @@ static void SceneFovInstall(void)
         return;
     }
     g_scene_fov_on = 1;
+    {
+        static const unsigned char view[7] = {0xD9, 0x46, 0x40, 0x8D, 0x44, 0x24, 0x0C};
+        if (memcmp((void *)CAM_VIEW_FOV, view, sizeof view) || !HookJmp(CAM_VIEW_FOV, 7, (const void *)CamViewStub))
+            Log("Camera view code not as expected at 0x%X: resting seagulls may jump with the FOV", CAM_VIEW_FOV);
+    }
     Log("Camera field of view: gameplay x%.2f, cutscenes x%.2f, title screen x%.2f", g_fov_mul, g_fov_cut,
         g_fov_title);
     if (g_log_cameras) {
@@ -1491,6 +1535,7 @@ static DWORD WINAPI Install(LPVOID unused)
         return 0;
     }
     memcpy((void *)CAVE_LO, k_cave, sizeof k_cave);
+    *(volatile double *)F_FOV_HALF = 0.5 * g_fov_mul;
     SetF(F_PROMPT, 1); SetF(F_TEXT_SIZE, 1); SetF(F_TEXT_Y, 1);
     SetF(F_PROMPT_ICON, 1); SetF(F_PROMPT_ICON + 4, 1);
     Neutral();
@@ -1503,6 +1548,19 @@ static DWORD WINAPI Install(LPVOID unused)
             return 0;
         }
 
+    {   /* WorldFOV: both "* 0.5" of the gameplay camera fov formula read our double 0.5 * WorldFOV */
+        static const unsigned char fmul_m64[2] = {0xDC, 0x0D};
+        unsigned int target = F_FOV_HALF, fsite[2] = {FOV_MUL_SITE1, FOV_MUL_SITE2};
+        for (i = 0; i < 2; i++)
+            if (memcmp((void *)fsite[i], fmul_m64, 2) || *(unsigned int *)(fsite[i] + 2) != GAME_HALF)
+                break;
+        if (i < 2)
+            Log("Camera code not as expected at 0x%X, WorldFOV off", fsite[i]);
+        else {
+            Write(fsite[0] + 2, &target, 4);
+            Write(fsite[1] + 2, &target, 4);
+        }
+    }
     SetAspectOverride(g_ratio_override);
     {   /* factors follow the camera: recomputed when the world camera changes (no polling) */
         static const unsigned char orig[6] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0};

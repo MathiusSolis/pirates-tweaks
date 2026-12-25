@@ -67,8 +67,6 @@ These problems still happen and will be fixed later:
 
 - At the end of a chapter, the stud/coin results screen is drawn as it is without the mod: too large, with a broken
   layout.
-- In the dock, the seagulls standing on the posts shift when the field of view (FOV) changes: they move away from the
-  post they stand on.
 
 **Planned:** an option to choose how far towards the screen edges the HUD groups go (portraits, hearts, counters). On
 very wide screens they sit far apart, and some players prefer them closer to the centre.

@@ -356,9 +356,16 @@ The front end is an "APIMenu" page flow over `.gix` widgets (`data\GUI\APIMenu.g
   `[[0xF6CE1C]+0x20E4] != 0`, left alone.
 - The same cameras draw the title screen, cutscenes and gameplay. Two flags found by comparing memory snapshots pick
   the value: `[0xF7DE60] == 1` on the title screen and its menus, `[0xE59380] == 1` while a cutscene plays.
-- The gameplay camera's own formula (`0x7F8D9B`/`0x7F9EB5`) is no longer changed, or gameplay would be scaled twice.
-  After the game copies a scene camera into the world camera (`0xE06EE0`), the mod writes the multiplied fov to
-  `[0xE06F20]`, since prompts, studs and the aim marker are projected with it and the HUD factors are computed from it.
+- **WorldFOV stays in the gameplay camera's own formula** (`0x7F8D9B`/`0x7F9EB5`, both `* 0.5` read a double
+  0.5 × WorldFOV at `0xA317D0`), so the camera object itself carries it. A first version applied it only at the
+  projection: the parts of the game that read the camera's fov directly kept the old value, and the resting seagulls
+  in the dock jumped when WorldFOV changed (their positions, written by `0x5D6EB9` in a generic animation routine,
+  depend on it; found by comparing memory at FOV 1.0 / 1.4 / 1.0 and a write watch). In gameplay the projection hook
+  therefore multiplies by 1.
+- Title screen and cutscene cameras do not use that formula: they get their multiplier at the projection, and after
+  the game copies a scene camera into the world camera (`0xE06EE0`) the mod writes the multiplied fov to `[0xE06F20]`,
+  since prompts, studs and the aim marker are projected with it. `0x496D10` (what the camera sees, reads the fov at
+  `0x496D33`) gets the same multiplier.
 
 ## 8. Tools
 
