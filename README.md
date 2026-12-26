@@ -30,6 +30,7 @@ Tested by the author at 3840x1080 (32:9), 2560x1080 (21:9) and 1920x1080 (16:9).
 | Dock, counter over the bottles (minikits) area: drifted towards the centre as the character got closer | Fixed over the bottles |
 | Dock, gold bricks counters (for example "17/24" on the beach): drifted towards the centre as the character got closer | Fixed over the bricks |
 | Character hidden behind scenery: its tile drifted away from the arrow over it as the camera moved, and shrank with the FOV | Above the arrow, as at 16:9, same size with any FOV |
+| End of a level, results screen: the players' portrait, coin and counter at the top cut off and out of place | In a row as at 16:9 |
 | Jack's compass: the wheel to choose what to search for ended far to the side of the character and flattened | Next to the character, round, as at 16:9 |
 | Floating portraits (character to buy, the donkey's carrot) follow the player instead of staying over their object | Fixed over their object |
 | Auto-aim: cursor and target out of step | The target locks as in the original game |
@@ -66,8 +67,6 @@ slows down meanwhile.
 
 These problems still happen and will be fixed later:
 
-- At the end of a chapter, the stud/coin results screen is drawn as it is without the mod: too large, with a broken
-  layout.
 
 **Planned:** an option to choose how far towards the screen edges the HUD groups go (portraits, hearts, counters). On
 very wide screens they sit far apart, and some players prefer them closer to the centre.

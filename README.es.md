@@ -30,6 +30,7 @@ Probado por el autor a 3840x1080 (32:9), 2560x1080 (21:9) y 1920x1080 (16:9).
 | Muelle, contador sobre la zona de las botellas (minikits): se iba hacia el centro al acercarse el personaje | Fijo sobre las botellas |
 | Muelle, contadores de los bloques dorados (por ejemplo "17/24" en la playa): se iban hacia el centro al acercarse el personaje | Fijos sobre los bloques |
 | Personaje tapado por el escenario: su mosaico se separaba de la flecha al moverse la cámara y se achicaba con el FOV | Sobre la flecha, como en 16:9, del mismo tamaño con cualquier FOV |
+| Final de un nivel, pantalla de resultados: retrato, moneda y contador de los jugadores arriba, cortados y desordenados | En fila, como en 16:9 |
 | Brújula de Jack: la rueda para elegir qué buscar quedaba muy al costado del personaje y aplanada | Junto al personaje, redonda, como en 16:9 |
 | Los retratos flotantes (personaje por comprar, la zanahoria del burro) siguen al jugador en vez de quedarse sobre su objeto | Fijos sobre su objeto |
 | Autoapuntado: el cursor y el objetivo desfasados | El objetivo se fija como en el juego original |
@@ -66,8 +67,6 @@ se frena mientras tanto.
 
 Estos problemas todavía ocurren y se corregirán más adelante:
 
-- Al final de un capítulo, la pantalla de resultados de piezas/monedas se dibuja como sin el mod: demasiado grande y
-  con la distribución rota.
 
 **Planeado:** una opción para elegir qué tan cerca de los bordes de la pantalla quedan los grupos del HUD (retratos,
 corazones, contadores). En pantallas muy anchas quedan muy separados, y hay quienes los prefieren más al centro.

@@ -143,6 +143,16 @@ offset × KF × T, size × KF × T, with y0 the arrow's y (`[edi+4]`) and T = ta
 1.29 at 32:9); arrow size × sqrt(ratio / (16/9)). Compared with 1920x1080 captures at 32:9, FOV 1.0 and 1.4. Scaling
 the shared value (the out value of `[[0xF6CE1C]+0x74]`) instead moved size and offset together and did not match.
 
+### 4.3f Results screen
+
+At the end of a level the results screen ("Total studs") shows each player's group at the top with its own code:
+portrait `7c4350` from `0x816F55` (in `FUN_00816eb0`, only called by the results routine), coin `6ce180` from
+`0x40C7EF`, counter text `5af6b0` from `0x81505A` inside `FUN_00814ff0`. They get the HUD corrections (Ky + shift,
+size × Ky; text x × (16/9)/ratio ± text shift). `FUN_00814ff0` also draws many menu texts (ten callers), so its
+correction only applies while a flag is set around the players' counter call `0x40C8EA`; the other results call,
+`0x40CA93`, draws the centred title (text `0x5C`) and is left alone. Applying it to every call of the function broke
+the menu texts; flagging both calls moved the title to the right.
+
 ### 4.4 Hub (dock) stud counter
 
 `FUN_006eb4d0` draws the digits at x, then the coins at x ∓ (W·0.5 + gap·size), W = measured text width

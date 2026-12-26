@@ -1570,6 +1570,91 @@ static void HiddenTileInstall(void)
         Log("Hidden character tile: code not as expected, not fixed");
 }
 
+/* ---------------------------------------------------------------------------------------------------------------
+ * Chapter results screen ("Total studs"): at the top it shows each player's group (portrait, coin, stud counter)
+ * with its own code, which the HUD hooks do not cover, so on wide screens the portrait was cut at the top, the coin
+ * higher and the counter under the portrait. They get the HUD corrections (factor slots of the cave):
+ *  - portrait (7c4350 from 0x816F55) and coin (6ce180 from 0x40C7EF): x = Ky x + copysign(shift, x), y and size x Ky;
+ *  - counter: FUN_00814ff0 draws it with 5af6b0 from 0x81505A, but that function also draws many menu texts, so the
+ *    correction (x x (16/9)/ratio +- text shift, y x 1) applies only while a flag set around its call for the
+ *    players' counters (0x40C8EA) is on. Its other call from that screen (0x40CA93, text 0x5C) is the centred "Total
+ *    studs" title, which stays as it is.
+ * ------------------------------------------------------------------------------------------------------------- */
+int g_in_results_text;
+unsigned int g_results_ret;
+
+extern void ResultsPortraitStub(void), ResultsCoinStub(void), ResultsTextWrap(void), ResultsTextStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    /* x = x * pos + copysign(shift, x) at [esp+OFF] */
+    ".macro HUDX off\n"
+    "    fld dword ptr [esp+\\off]\n"
+    "    fmul dword ptr ds:0xA319F4\n"
+    "    fld dword ptr ds:0xA319EC\n"
+    "    test byte ptr [esp+\\off+3], 0x80\n"
+    "    jz 9f\n"
+    "    fchs\n"
+    "9:  faddp st(1), st\n"
+    "    fstp dword ptr [esp+\\off]\n"
+    ".endm\n"
+    ".macro SCALE off, k\n"
+    "    fld dword ptr [esp+\\off]\n"
+    "    fmul dword ptr ds:\\k\n"
+    "    fstp dword ptr [esp+\\off]\n"
+    ".endm\n"
+    ".globl _ResultsPortraitStub\n"
+    "_ResultsPortraitStub:\n"
+    "    HUDX 0x0C\n"
+    "    SCALE 0x10, 0xA319F4\n"
+    "    SCALE 0x18, 0xA319F0\n"
+    "    push 0x7C4350\n"
+    "    ret\n"
+    ".globl _ResultsCoinStub\n"
+    "_ResultsCoinStub:\n"
+    "    HUDX 0x04\n"
+    "    SCALE 0x08, 0xA319F4\n"
+    "    SCALE 0x10, 0xA319F0\n"
+    "    SCALE 0x14, 0xA319F0\n"
+    "    SCALE 0x18, 0xA319F0\n"
+    "    push 0x6CE180\n"
+    "    ret\n"
+    ".globl _ResultsTextWrap\n"
+    "_ResultsTextWrap:\n"
+    "    mov dword ptr [_g_in_results_text], 1\n"
+    "    pop dword ptr [_g_results_ret]\n"
+    "    push offset 1f\n"
+    "    push 0x814FF0\n"
+    "    ret\n"
+    "1:  mov dword ptr [_g_in_results_text], 0\n"
+    "    jmp dword ptr [_g_results_ret]\n"
+    ".globl _ResultsTextStub\n"
+    "_ResultsTextStub:\n"
+    "    cmp dword ptr [_g_in_results_text], 0\n"
+    "    je 3f\n"
+    "    fld dword ptr [esp+0x08]\n"
+    "    fmul dword ptr ds:0xA319F8\n"         /* x (16/9)/ratio */
+    "    test byte ptr [esp+0x0B], 0x80\n"
+    "    jz 2f\n"
+    "    fadd dword ptr ds:0xA31A74\n"         /* player 1 side shift (negative) */
+    "    jmp 4f\n"
+    "2:  fadd dword ptr ds:0xA31A70\n"         /* player 2 side shift */
+    "4:  fstp dword ptr [esp+0x08]\n"
+    "    SCALE 0x0C, 0xA31A78\n"
+    "3:  push 0x5AF6B0\n"
+    "    ret\n"
+    ".att_syntax\n");
+
+static void ResultsInstall(void)
+{
+    int ok = HookCall(0x816F55, 0x7C4350, (const void *)ResultsPortraitStub)
+           & HookCall(0x40C7EF, 0x6CE180, (const void *)ResultsCoinStub)
+           & HookCall(0x81505A, 0x5AF6B0, (const void *)ResultsTextStub)
+           & HookCall(0x40C8EA, 0x814FF0, (const void *)ResultsTextWrap);
+    if (!ok)
+        Log("Results screen: code not as expected, not fully fixed");
+}
+
 static int SiteIsOriginal(const struct site *s)
 {
     return !IsBadReadPtr((void *)s->addr, s->len) && !memcmp((void *)s->addr, s->orig, s->len);
@@ -1652,6 +1737,7 @@ static DWORD WINAPI Install(LPVOID unused)
     FindRowInstall();
     AreaTextInstall();
     HiddenTileInstall();
+    ResultsInstall();
     Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
 }
