@@ -132,6 +132,17 @@ with x already divided by the screen ratio (spacing 0.045 at 32:9, y 0.745, size
 y and sizes × Ky. Compared with a 1920x1080 capture: same size, spacing and height; it follows the FOV options like the
 rest of the HUD.
 
+### 4.3e Hidden character tile
+
+When a character is hidden behind scenery, `FUN_007bf320` draws an arrow over it (text, `FUN_005a8510` from
+`0x7BF398`) and the character's tile above the arrow (`7c4350` from `0x7BF4E8`) at the same x; the tile's height offset
+and size come from one value. The arrow is in screen units and the tile is a HUD 3D element, so on wide screens the
+tile drifted from the arrow as the camera moved (it is the same "x needs Kx" case as the select grid), and it shrank
+with the FOV like anything projected with the world camera. Corrections at the two calls: tile x × Kx, y = y0 × Ky +
+offset × KF × T, size × KF × T, with y0 the arrow's y (`[edi+4]`) and T = tan(0.65625/2) / tan(fov_game/2) (1 at 16:9,
+1.29 at 32:9); arrow size × sqrt(ratio / (16/9)). Compared with 1920x1080 captures at 32:9, FOV 1.0 and 1.4. Scaling
+the shared value (the out value of `[[0xF6CE1C]+0x74]`) instead moved size and offset together and did not match.
+
 ### 4.4 Hub (dock) stud counter
 
 `FUN_006eb4d0` draws the digits at x, then the coins at x ∓ (W·0.5 + gap·size), W = measured text width

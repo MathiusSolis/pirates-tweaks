@@ -85,6 +85,8 @@ static void Log(const char *fmt, ...);
 
 static void UpdateFactors(float aspect, float fov);
 static void SyncResolutionToIni(void);
+float g_tile_k = 1.0f;    /* hidden character tile: 1 / Ky of the game's own fov (screen shape only) */
+float g_arrow_k = 1.0f;   /* its arrow (text): sqrt(ratio / (16/9)) */
 
 /* Called by CamStub after the game copies a camera into the world camera (0xE06EE0). The FOV multiplier is applied
  * when the projection is built (CamFovStub), so the copy holds the game's own fov: for a scene camera the world
@@ -136,6 +138,7 @@ static void Neutral(void)
     SetF(F_KX, 1); SetF(F_KY, 1); SetF(F_SHIFT, 0); SetF(F_SIZE, 1); SetF(F_POS, 1); SetF(F_TEXT_X, 1);
     SetF(F_TEXT_SHIFT_P, 0); SetF(F_TEXT_SHIFT_N, 0); SetF(F_PANEL_X, 1); SetF(F_PANEL_SIZE, 1); SetF(F_PANEL_Y, 1);
     SetF(F_PANEL_DXP, 0); SetF(F_PANEL_DXN, 0); SetF(F_HUB_WIDTH, 1); SetF(F_BUYKEY_X, 1); SetF(F_BUYKEY_Y, 1);
+    g_tile_k = 1.0f; g_arrow_k = 1.0f;
 }
 
 /* Recompute every factor from a camera (aspect = 1/ratio, vertical fov). The ratio is the camera's own (so the
@@ -182,6 +185,8 @@ static void UpdateFactors(float aspect, float fov)
     SetF(F_PANEL_DXP, -0.02 * (1.0 - tx)); SetF(F_PANEL_DXN, 0);
     SetF(F_HUB_WIDTH, r / BASE_RATIO);
     SetF(F_BUYKEY_X, 1.0 / kx); SetF(F_BUYKEY_Y, 1.0 / ky);
+    g_tile_k = (float)(tan(0.65625 * 0.5) / tan(fov_game * 0.5));
+    g_arrow_k = (float)sqrt(r / BASE_RATIO);
 }
 
 static int Write(uintptr_t addr, const void *bytes, size_t len)
@@ -1498,6 +1503,73 @@ static void AreaTextInstall(void)
     }
 }
 
+/* ---------------------------------------------------------------------------------------------------------------
+ * Hidden character tile: when a character is hidden behind scenery, FUN_007bf320 draws an arrow over it (text,
+ * FUN_005a8510 from 0x7BF398) and the character's tile above the arrow (7c4350 from 0x7BF4E8) at the same x, with
+ * the tile's height offset and size from one value. The arrow is in screen units, the tile is a HUD 3D element, so on
+ * wide screens the tile drifted away from the arrow as the camera moved, and it shrank with the FOV. Tile: x x Kx,
+ * y = y0 x Ky + offset x KF x g_tile_k (y0 = the arrow's y at [edi+4]), size x KF x g_tile_k; arrow size x
+ * g_arrow_k. Compared with 1920x1080 captures at 32:9, FOV 1.0 and 1.4.
+ * ------------------------------------------------------------------------------------------------------------- */
+#define HIDDEN_TILE_CALL  0x007BF4E8u   /* call 0x7C4350 */
+#define HIDDEN_ARROW_CALL 0x007BF398u   /* call 0x5A8510 */
+
+extern void HiddenTileStub(void), HiddenArrowStub(void);
+__asm__(
+    ".intel_syntax noprefix\n"
+    ".text\n"
+    ".globl _HiddenTileStub\n"
+    "_HiddenTileStub:\n"
+    "    fld dword ptr [esp+0x0C]\n"          /* x x Kx */
+    "    fmul dword ptr ds:0xA318F0\n"
+    "    fstp dword ptr [esp+0x0C]\n"
+    "    fld dword ptr [esp+0x10]\n"          /* offset = y - y0 */
+    "    fsub dword ptr [edi+4]\n"
+    "    fmul dword ptr ds:0xA317BC\n"        /* x KF */
+    "    fmul dword ptr [_g_tile_k]\n"
+    "    fld dword ptr [edi+4]\n"             /* + y0 x Ky */
+    "    fmul dword ptr ds:0xA318F4\n"
+    "    faddp st(1), st\n"
+    "    fstp dword ptr [esp+0x10]\n"
+    "    fld dword ptr [esp+0x18]\n"          /* size x KF x tile_k */
+    "    fmul dword ptr ds:0xA317BC\n"
+    "    fmul dword ptr [_g_tile_k]\n"
+    "    fstp dword ptr [esp+0x18]\n"
+    "    push 0x7C4350\n"
+    "    ret\n"
+    ".globl _HiddenArrowStub\n"
+    "_HiddenArrowStub:\n"
+    "    fld dword ptr [esp+0x14]\n"
+    "    fmul dword ptr [_g_arrow_k]\n"
+    "    fstp dword ptr [esp+0x14]\n"
+    "    fld dword ptr [esp+0x18]\n"
+    "    fmul dword ptr [_g_arrow_k]\n"
+    "    fstp dword ptr [esp+0x18]\n"
+    "    fld dword ptr [esp+0x1C]\n"
+    "    fmul dword ptr [_g_arrow_k]\n"
+    "    fstp dword ptr [esp+0x1C]\n"
+    "    push 0x5A8510\n"
+    "    ret\n"
+    ".att_syntax\n");
+
+static int HookCall(unsigned int site, unsigned int target, const void *to)
+{
+    unsigned char code[5] = {0xE8};
+    int rel = (int)((uintptr_t)to - (site + 5));
+
+    if (*(unsigned char *)site != 0xE8 || site + 5 + *(int *)(site + 1) != target)
+        return 0;
+    memcpy(code + 1, &rel, 4);
+    return Write(site, code, 5);
+}
+
+static void HiddenTileInstall(void)
+{
+    if (!HookCall(HIDDEN_TILE_CALL, 0x7C4350, (const void *)HiddenTileStub) ||
+        !HookCall(HIDDEN_ARROW_CALL, 0x5A8510, (const void *)HiddenArrowStub))
+        Log("Hidden character tile: code not as expected, not fixed");
+}
+
 static int SiteIsOriginal(const struct site *s)
 {
     return !IsBadReadPtr((void *)s->addr, s->len) && !memcmp((void *)s->addr, s->orig, s->len);
@@ -1579,6 +1651,7 @@ static DWORD WINAPI Install(LPVOID unused)
     CompassWheelInstall();
     FindRowInstall();
     AreaTextInstall();
+    HiddenTileInstall();
     Log("Installed: wide-screen HUD, menus and effects (16:9..32:9), stutter fix (frame limiter)");
     return 0;
 }

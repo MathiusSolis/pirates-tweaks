@@ -29,6 +29,7 @@ Probado por el autor a 3840x1080 (32:9), 2560x1080 (21:9) y 1920x1080 (16:9).
 | Niveles de historia, fila de "encuentra estos personajes/objetos" arriba: muy alta, cortada arriba y encimada | Como en 16:9 |
 | Muelle, contador sobre la zona de las botellas (minikits): se iba hacia el centro al acercarse el personaje | Fijo sobre las botellas |
 | Muelle, contadores de los bloques dorados (por ejemplo "17/24" en la playa): se iban hacia el centro al acercarse el personaje | Fijos sobre los bloques |
+| Personaje tapado por el escenario: su mosaico se separaba de la flecha al moverse la cámara y se achicaba con el FOV | Sobre la flecha, como en 16:9, del mismo tamaño con cualquier FOV |
 | Brújula de Jack: la rueda para elegir qué buscar quedaba muy al costado del personaje y aplanada | Junto al personaje, redonda, como en 16:9 |
 | Los retratos flotantes (personaje por comprar, la zanahoria del burro) siguen al jugador en vez de quedarse sobre su objeto | Fijos sobre su objeto |
 | Autoapuntado: el cursor y el objetivo desfasados | El objetivo se fija como en el juego original |
