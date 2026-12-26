@@ -63,12 +63,10 @@ subir.
 Con pirates-tweaks el limitador mantiene su objetivo durante las cargas. La carga sigue igual; solo que el juego ya no
 se frena mientras tanto.
 
-## Problemas por resolver
+## Planeado
 
-Por ahora no hay problemas conocidos. Si encuentras uno, revisa [Errores y colaboración](#errores-y-colaboración).
-
-**Planeado:** una opción para elegir qué tan cerca de los bordes de la pantalla quedan los grupos del HUD (retratos,
-corazones, contadores). En pantallas muy anchas quedan muy separados, y hay quienes los prefieren más al centro.
+Una opción para elegir qué tan cerca de los bordes de la pantalla quedan los grupos del HUD (retratos, corazones,
+contadores). En pantallas muy anchas quedan muy separados, y hay quienes los prefieren más al centro.
 
 ## Versiones de las tiendas
 

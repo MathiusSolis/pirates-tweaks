@@ -63,12 +63,10 @@ up.
 With pirates-tweaks the limiter keeps its target while loading. Loading works just the same; the game simply no longer
 slows down meanwhile.
 
-## Still to fix
+## Planned
 
-No known problems at the moment. If you find one, see [Bugs and contributing](#bugs-and-contributing).
-
-**Planned:** an option to choose how far towards the screen edges the HUD groups go (portraits, hearts, counters). On
-very wide screens they sit far apart, and some players prefer them closer to the centre.
+An option to choose how far towards the screen edges the HUD groups go (portraits, hearts, counters). On very
+wide screens they sit far apart, and some players prefer them closer to the centre.
 
 ## Store versions
 
