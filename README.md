@@ -65,8 +65,7 @@ slows down meanwhile.
 
 ## Still to fix
 
-These problems still happen and will be fixed later:
-
+No known problems at the moment. If you find one, see [Bugs and contributing](#bugs-and-contributing).
 
 **Planned:** an option to choose how far towards the screen edges the HUD groups go (portraits, hearts, counters). On
 very wide screens they sit far apart, and some players prefer them closer to the centre.

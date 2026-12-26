@@ -65,8 +65,7 @@ se frena mientras tanto.
 
 ## Problemas por resolver
 
-Estos problemas todavía ocurren y se corregirán más adelante:
-
+Por ahora no hay problemas conocidos. Si encuentras uno, revisa [Errores y colaboración](#errores-y-colaboración).
 
 **Planeado:** una opción para elegir qué tan cerca de los bordes de la pantalla quedan los grupos del HUD (retratos,
 corazones, contadores). En pantallas muy anchas quedan muy separados, y hay quienes los prefieren más al centro.
