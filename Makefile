@@ -3,7 +3,7 @@ CC      = i686-w64-mingw32-gcc
 PYTHON  = python3
 CFLAGS  = -O2 -Wall -Wextra
 LDFLAGS = -shared -s -static-libgcc
-VERSION = 1.1
+VERSION = 1.0
 
 all: PiratesTweaks.asi
 

@@ -265,7 +265,7 @@ work): two loader threads spike every 1-2 s while the player walks, and the main
   resolution changes and cutscene cameras need nothing else. The ratio is the camera's own: with the game's aspect option set to
   16:9 the game draws 16:9 and the mod corrects nothing. Outside 16:9..32:9 the factors are neutral (logged).
 
-## 7. Settings and in-game menu (1.1)
+## 7. Settings and in-game menu (1.0)
 
 - **Resolution at start-up**: the game reads `ScreenWidth`/`ScreenHeight` from
   `%APPDATA%\DisneyInteractiveStudios\LEGOPirates\pcconfig.txt` after the DLL is loaded. The mod rewrites them when
@@ -332,7 +332,7 @@ Complete Saga. The title screen uses another, widget-based system (`.gix`): see 
 | `0x5A5D30` | open page (called) | `53 55 56 57 6A 01 33 F6` |
 | `0x5A5E40` | close page (called) | `53 57 8B 3D C8 F1 DF 00` |
 
-**History**: the first 1.1 menu was an overlay of the mod's own, opened with a key, drawn over the game's menus and fed
+**History**: the first menu was an overlay of the mod's own, opened with a key, drawn over the game's menus and fed
 by input hooks. The native page replaced it. It called `0x535A10` without its argument too, and survived by chance.
 
 ### 7.2 Title screen menu entry

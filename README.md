@@ -84,13 +84,14 @@ already done in [indy-adventures-tweaks](https://github.com/MathiusSolis/indy-ad
 
 ## Installation
 
-There are no releases to download yet, so for now you have to build it from source (see
-[Building from source](#building-from-source)). Ready-to-use releases are planned.
+Download `PiratesTweaks-1.0.zip` from the [latest release](https://github.com/MathiusSolis/pirates-tweaks/releases/latest). You can also build it yourself (see
+[Building from source](#building-from-source)).
 
 Requirements:
 - The **Steam** version, `LEGOPirates.exe` 1.1.0.0. Other versions are detected and left alone (see the log).
-- An ASI loader: [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader), Win32 build, renamed to
-  **`dinput8.dll`** (the game loads DirectInput 8).
+- An ASI loader, not included in the zip: [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest), the 32-bit build
+  ([direct download](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest/download/Ultimate-ASI-Loader.zip)). Its `dinput8.dll` goes in the game folder (the game loads
+  DirectInput 8); if the file has another name, rename it to **`dinput8.dll`**.
 - In the game's options, the aspect ratio must be the automatic one (from the screen), the default, unless you set
   one with `AspectRatio`.
 
@@ -108,7 +109,7 @@ Steps:
    already offers.
 3. Start the game. `PiratesTweaks.log` appears next to the `.asi`, for example:
    ```
-   PiratesTweaks 1.1
+   PiratesTweaks 1.0
    Resolution: 3840x1080 (game setting), desktop 3840x1080
    Menu: "Pirates Tweaks" row added to the pause menu
    Title menu: "Pirates Tweaks" entry added to the title screen menu
@@ -175,7 +176,7 @@ On Arch / CachyOS:
 ```sh
 sudo pacman -S mingw-w64-gcc python
 make          # builds PiratesTweaks.asi
-make dist     # dist/PiratesTweaks-1.1.zip: PiratesTweaks.asi, PiratesTweaks.ini, PiratesTweaks-launch.sh, README.md, README.es.md, LICENSE
+make dist     # dist/PiratesTweaks-1.0.zip: PiratesTweaks.asi, PiratesTweaks.ini, PiratesTweaks-launch.sh, README.md, README.es.md, LICENSE
 ```
 
 On other systems any i686 MinGW-w64 toolchain works. All of pirates-tweaks is in `src/piratestweaks.c`.
